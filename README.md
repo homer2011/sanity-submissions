@@ -45,7 +45,7 @@ You can tick, untick and add players before sending. If the picture is not clear
 
 Nothing is sent until you submit. A submission contains your name, the drop or time, the names of the ticked players and a screenshot of the game window. The screenshot includes your chat box, so look at the preview first. It goes to the Discord webhook you pasted in, and Discord sees your IP address.
 
-"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. The bingo tab gets the board from there while it is open, and the tile pictures from the OSRS wiki. To list your earlier submissions it sends your player name to sanityosrs.com, and nothing else about you. Those websites also see your IP address.
+"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. The bingo items and dates are checked again every 10 minutes. The bingo tab gets the board from there while it is open, and the tile pictures from the OSRS wiki. To list your earlier submissions it sends your player name to sanityosrs.com, and nothing else about you. Those websites also see your IP address.
 
 ## Credits
 

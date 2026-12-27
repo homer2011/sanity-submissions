@@ -314,6 +314,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			history.setPlayer(name);
 		});
 
+		website.updateOldBingo();
 		String bingo = bingoAnnounced ? null : website.bingoNews();
 		if (bingo != null)
 		{

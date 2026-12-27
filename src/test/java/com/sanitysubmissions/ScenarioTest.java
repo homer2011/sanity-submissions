@@ -13,6 +13,7 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -645,6 +646,53 @@ public class ScenarioTest
 		assertEquals(1, newest().getValue());
 		assertTrue(newest().isBingo());
 		assertTrue(toggle(panel, "Bingo drop").isSelected());
+	}
+
+	@Test
+	public void changesToTheBingoAreNoticedWithoutLoggingIn() throws Exception
+	{
+		item(CUDGEL, "Sarachnis cudgel", 120_000L);
+		bingo(24 * 20, 24 * 25);
+		login();
+		loot("Sarachnis", CUDGEL);
+		assertNull("it has not started", newest());
+
+		// The start is moved to now, which is not asked for again right away
+		String events = "[" + event("Winter Levels", -1, 48) + "]";
+		website.put("/api/bingo/events", events);
+		requested.clear();
+		ticks(100);
+		loot("Sarachnis", CUDGEL);
+		assertNull(newest());
+		assertFalse(requested.toString().contains("bingo/events"));
+
+		injector.getInstance(ClanWebsite.class).lastBingoUpdate = Instant.now().minusSeconds(601);
+		ticks(20);
+		said(1, "Winter Levels is running");
+		loot("Sarachnis", CUDGEL);
+		assertTrue(newest().isBingo());
+		assertEquals("asked for once", 1, requested.stream().filter(url -> url.endsWith("bingo/events")).count());
+		assertFalse("only the bingo", requested.toString().contains("api/users"));
+	}
+
+	@Test
+	public void refreshAlsoLoadsWhatCountsForTheBingo() throws Exception
+	{
+		item(CUDGEL, "Sarachnis cudgel", 120_000L);
+		bingo(-1, 48);
+		website.put("/api/plugin/bingo", board(date(48)));
+		ticks(10);
+		openBingo();
+		int coins = 995;
+		item(coins, "Coins", 1L);
+		loot("Guard", coins);
+		assertNull("not on the list", newest());
+
+		website.put("/api/bingo/drop_names", "[{\"id\":1,\"name\":\"Coins\",\"value\":0}]");
+		SwingUtilities.invokeAndWait(() -> button(panel, "Refresh").doClick());
+		loot("Guard", coins);
+		assertEquals("Coins", newest().getItem());
+		assertTrue(newest().isBingo());
 	}
 
 	@Test

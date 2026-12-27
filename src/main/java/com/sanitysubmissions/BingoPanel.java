@@ -125,7 +125,12 @@ class BingoPanel extends JPanel
 				show(board);
 			}
 		});
-		refresh.addActionListener(e -> load());
+		refresh.addActionListener(e ->
+		{
+			// Also what decides which drops are for the bingo
+			website.updateBingo();
+			load();
+		});
 		open.addActionListener(e -> LinkBrowser.browse(WEBSITE + board.event.id));
 		show(null);
 	}

@@ -85,6 +85,7 @@ class ClanWebsite
 	private SanitySubmissionsConfig config;
 
 	private Instant lastUpdate = Instant.EPOCH;
+	volatile Instant lastBingoUpdate = Instant.EPOCH;
 	/** By comparison name, so a member is there once for each registered name. */
 	private volatile Map<String, Member> members = Map.of();
 	private volatile Rank[] ranks = {};
@@ -124,6 +125,21 @@ class ClanWebsite
 			members = byName;
 		});
 		download("ranks", Ranks.class, answer -> ranks = answer.data == null ? new Rank[0] : answer.data);
+		updateBingo();
+	}
+
+	/** The bingo's items and dates can change while someone stays logged in for hours. */
+	void updateOldBingo()
+	{
+		if (config.updateList() && Duration.between(lastBingoUpdate, Instant.now()).compareTo(UPDATE_INTERVAL) >= 0)
+		{
+			updateBingo();
+		}
+	}
+
+	void updateBingo()
+	{
+		lastBingoUpdate = Instant.now();
 		download("bingo/drop_names", BingoItem[].class, items -> bingoItems = Arrays.stream(items)
 			.filter(item -> item.name != null)
 			.map(item -> DropCatalog.key(item.name))
