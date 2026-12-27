@@ -1,0 +1,79 @@
+# Name on the clan's drop list | pinned value in millions | other names the game uses, separated by ;
+# This list is the starting point. When "Update list from website" is on, the website's values win.
+
+# Chambers of Xeric
+Twisted Bow|1000
+Elder Maul|160
+Kodai Insignia|160
+Dragon Claws|80
+Ancestral Hat|80
+Ancestral Robe Top|100
+Ancestral Robe Bottom|100
+Dinh's Bulwark|60
+Dragon Hunter Crossbow|60
+Twisted Buckler|60
+Dexterous Prayer Scroll|40
+Arcane Prayer Scroll|40
+Metamorphic Dust|50
+Twisted Kit|25|Twisted ancestral colour kit
+Olmlet|50
+
+# Theatre of Blood
+Scythe of vitur (uncharged)|1000
+Ghrazi Rapier|140
+Sanguinesti staff (uncharged)|140
+Justiciar Faceguard|60
+Justiciar Chestguard|60
+Justiciar Legguards|60
+Avernic Defender Hilt|60
+Sanguine Dust|50
+Holy Ornament Kit|25
+Sanguine Ornament Kit|25
+Lil' Zik|50
+
+# Tombs of Amascut
+Tumeken's shadow (uncharged)|1000
+Masori Mask|80
+Masori Body|100
+Masori Chaps|100
+Osmumten's Fang|60
+Lightbearer|60
+Elidinis' Ward|60
+Tumeken's Guardian|50
+
+# The Fractured Archive: the items follow the GE price
+Orion|50
+
+# Other pets
+Dom (Pet)|30|Dom
+Smol Heredit|50
+Nexling|50
+Pet General Graardor|50
+Pet K'ril Tsutsaroth|50
+Pet Kree'arra|50
+Pet Zilyana|50
+Pet Dagannoth Prime|50
+Pet Dagannoth Rex|50
+Pet Dagannoth Supreme|50
+Rift Guardian|50
+Pet Snakeling|40
+Yami|25
+Nid|30
+Youngllef|30
+Butch|30
+Baron|30
+Lil'viathan|30
+Wisp|30
+Scurry|30
+Hellpuppy|30
+Noon|30
+Huberte|30
+Sraracha|30
+Skotos|30
+Pet Kraken|30
+Pet Smoke Devil|30
+Ikkle Hydra|30
+Maggot Marquess|30
+Bran|30
+Tzrek-Jad|20
+Pet Chaos Elemental|10

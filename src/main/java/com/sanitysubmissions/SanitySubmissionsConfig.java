@@ -1,0 +1,126 @@
+package com.sanitysubmissions;
+
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
+
+@ConfigGroup(SanitySubmissionsConfig.GROUP)
+public interface SanitySubmissionsConfig extends Config
+{
+	String GROUP = "sanitysubmissions";
+
+	enum SoloTimes
+	{
+		OFF,
+		NEW_PB,
+		ALL
+	}
+
+	@ConfigSection(name = "Discord", description = "Where submissions are sent", position = 0)
+	String discord = "discord";
+
+	@ConfigSection(name = "Drops", description = "Which drops to offer for submission", position = 1)
+	String drops = "drops";
+
+	@ConfigSection(name = "Times", description = "Which times to offer for submission", position = 2)
+	String times = "times";
+
+	@ConfigItem(
+		keyName = "webhookUrl",
+		name = "Webhook link",
+		description = "The Discord webhook link from the clan's pinned message. Do not share it outside the clan.",
+		section = discord,
+		position = 0,
+		secret = true
+	)
+	default String webhookUrl()
+	{
+		return "";
+	}
+
+	@ConfigItem(
+		keyName = "trackDrops",
+		name = "Track drops",
+		description = "Offer your own drops for submission",
+		section = drops,
+		position = 0
+	)
+	default boolean trackDrops()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "minimumValue",
+		name = "Minimum value (m)",
+		description = "Drops worth at least this many million are offered. Decimals are fine. Items on the clan's list are always offered.",
+		section = drops,
+		position = 1
+	)
+	default double minimumValue()
+	{
+		return 2.5;
+	}
+
+	@ConfigItem(
+		keyName = "teammateDrops",
+		name = "Clanmates' raid drops",
+		description = "Also offer raid drops that a clanmate on your team received",
+		section = drops,
+		position = 2
+	)
+	default boolean teammateDrops()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "openPanel",
+		name = "Open side panel on drop",
+		description = "Open the side panel when you get a drop, so you can check it",
+		section = drops,
+		position = 3
+	)
+	default boolean openPanel()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "updateList",
+		name = "Use the clan website",
+		description = "Get the clan's current pinned values, registered alts and bingo items from sanityosrs.com when you log in. During a bingo, items on the bingo list are offered whatever they are worth.",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		section = drops,
+		position = 4
+	)
+	default boolean updateList()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "teamTimes",
+		name = "Team times",
+		description = "Offer every raid time where the whole team is in the clan, as it may be a teammate's PB",
+		section = times,
+		position = 0
+	)
+	default boolean teamTimes()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "soloTimes",
+		name = "Solo times",
+		description = "Which solo times to offer",
+		section = times,
+		position = 1
+	)
+	default SoloTimes soloTimes()
+	{
+		return SoloTimes.NEW_PB;
+	}
+}

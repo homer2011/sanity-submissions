@@ -1,0 +1,826 @@
+package com.sanitysubmissions;
+
+import com.google.common.util.concurrent.MoreExecutors;
+import com.google.gson.JsonObject;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
+import javax.imageio.ImageIO;
+import javax.swing.AbstractButton;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JToggleButton;
+import javax.swing.SwingUtilities;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.IndexedObjectSet;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.NPC;
+import net.runelite.api.Player;
+import net.runelite.api.WorldView;
+import net.runelite.api.clan.ClanMember;
+import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.CommandExecuted;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
+import net.runelite.client.party.PartyMember;
+import net.runelite.client.party.PartyService;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.plugins.loottracker.LootTrackerPlugin;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.DrawManager;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.http.api.item.ItemPrice;
+import net.runelite.http.api.loottracker.LootRecordType;
+import okhttp3.Dispatcher;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import org.mockito.Mockito;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** Runs whole situations through the real plugin, with the game client faked. */
+public class ScenarioTest
+{
+	private static final int SCYTHE = 22486;
+	private static final int BONES = 526;
+	private static final int CUDGEL = 23528;
+
+	private final Client client = mock(Client.class);
+	private final ClientToolbar toolbar = mock(ClientToolbar.class);
+	private final ItemManager items = mock(ItemManager.class);
+	private final DiscordSender sender = mock(DiscordSender.class);
+	private final ChatMessageManager chat = mock(ChatMessageManager.class);
+	private final PluginManager plugins = mock(PluginManager.class);
+	private final LootTrackerPlugin lootTracker = mock(LootTrackerPlugin.class);
+	private final DrawManager drawManager = mock(DrawManager.class);
+	private final PartyService partyService = mock(PartyService.class);
+	/** Path to the JSON the clan's website returns. Anything else is a 404. */
+	private final Map<String, String> website = new HashMap<>();
+	private final WorldView world = mock(WorldView.class);
+	private final SanitySubmissionsConfig config = mock(SanitySubmissionsConfig.class, Mockito.CALLS_REAL_METHODS);
+	private final Map<Integer, Integer> varbits = new HashMap<>();
+	private final Map<Integer, String> names = new HashMap<>();
+	private Set<String> clan = Set.of("Me", "Clannie");
+	private int tick = 1000;
+	private Injector injector;
+	private SanitySubmissionsPlugin plugin;
+	private SubmissionPanel panel;
+
+	@Before
+	public void before() throws Exception
+	{
+		when(plugins.getPlugins()).thenReturn(List.of(lootTracker));
+		when(plugins.isPluginActive(lootTracker)).thenReturn(true);
+		when(client.getTickCount()).thenAnswer(i -> tick);
+		when(client.getVarbitValue(anyInt())).thenAnswer(i -> varbits.getOrDefault(i.<Integer>getArgument(0), 0));
+		when(client.getVarcStrValue(anyInt())).thenAnswer(i -> names.getOrDefault(i.<Integer>getArgument(0), ""));
+		when(client.getWorldType()).thenReturn(EnumSet.noneOf(net.runelite.api.WorldType.class));
+		when(client.getTopLevelWorldView()).thenReturn(world);
+		players();
+		Player me = player("Me", null);
+		when(client.getLocalPlayer()).thenReturn(me);
+		ClanSettings settings = mock(ClanSettings.class);
+		when(settings.findMember(anyString())).thenAnswer(
+			i -> clan.contains(i.<String>getArgument(0)) ? mock(ClanMember.class) : null);
+		when(client.getClanSettings()).thenReturn(settings);
+
+		when(items.canonicalize(anyInt())).thenAnswer(i -> i.getArgument(0));
+		item(SCYTHE, "Scythe of vitur (uncharged)", 900_000_000L);
+		item(BONES, "Bones", 100L);
+		when(items.search(anyString())).thenReturn(Collections.emptyList());
+
+		ClientThread clientThread = mock(ClientThread.class);
+		doAnswer(i ->
+		{
+			i.<Runnable>getArgument(0).run();
+			return null;
+		}).when(clientThread).invoke(any(Runnable.class));
+		ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+		doAnswer(i ->
+		{
+			i.<Runnable>getArgument(0).run();
+			return null;
+		}).when(executor).execute(any());
+		doAnswer(i ->
+		{
+			i.<Consumer<Image>>getArgument(0).accept(new BufferedImage(1920, 1080, BufferedImage.TYPE_INT_ARGB));
+			return null;
+		}).when(drawManager).requestNextFrameListener(any());
+
+		injector = Guice.createInjector(binder ->
+		{
+			binder.bind(Client.class).toInstance(client);
+			binder.bind(ClientThread.class).toInstance(clientThread);
+			binder.bind(ClientToolbar.class).toInstance(toolbar);
+			binder.bind(ChatMessageManager.class).toInstance(chat);
+			binder.bind(PluginManager.class).toInstance(plugins);
+			binder.bind(DrawManager.class).toInstance(drawManager);
+			binder.bind(ItemManager.class).toInstance(items);
+			binder.bind(ScheduledExecutorService.class).toInstance(executor);
+			binder.bind(OkHttpClient.class).toInstance(websiteClient());
+			binder.bind(PartyService.class).toInstance(partyService);
+			binder.bind(SanitySubmissionsConfig.class).toInstance(config);
+			binder.bind(DiscordSender.class).toInstance(sender);
+		});
+		plugin = injector.getInstance(SanitySubmissionsPlugin.class);
+
+		SwingUtilities.invokeAndWait(plugin::startUp);
+		ArgumentCaptor<NavigationButton> button = ArgumentCaptor.forClass(NavigationButton.class);
+		verify(toolbar).addNavigation(button.capture());
+		panel = (SubmissionPanel) button.getValue().getPanel();
+	}
+
+	@After
+	public void after()
+	{
+		plugin.shutDown();
+		if (window != null)
+		{
+			window.dispose();
+		}
+	}
+
+	private void item(int id, String name, long price)
+	{
+		ItemComposition composition = mock(ItemComposition.class);
+		when(composition.getName()).thenReturn(name);
+		when(items.getItemComposition(id)).thenReturn(composition);
+		when(items.getItemPrice(id)).thenReturn(price);
+	}
+
+	private static Player player(String name, NPC target)
+	{
+		Player player = mock(Player.class);
+		when(player.getName()).thenReturn(name);
+		when(player.getInteracting()).thenReturn(target);
+		return player;
+	}
+
+	@SuppressWarnings("unchecked")
+	private void players(Player... nearby)
+	{
+		IndexedObjectSet<Player> set = mock(IndexedObjectSet.class);
+		when(set.iterator()).thenAnswer(i -> List.of(nearby).iterator());
+		Mockito.<IndexedObjectSet<? extends Player>>when(world.players()).thenReturn(set);
+	}
+
+	private void theatre(String... party)
+	{
+		varbits.put(VarbitID.TOB_CLIENT_PARTYSTATUS, 2);
+		for (int i = 0; i < 5; i++)
+		{
+			varbits.put(VarbitID.TOB_CLIENT_P0 + i, i < party.length ? 27 : 0);
+			// A name left over from an earlier, larger party must not count
+			names.put(VarClientID.TOB_CLIENT_NAME0 + i, i < party.length ? party[i] : "Old Mate");
+		}
+	}
+
+	private void ticks(int count)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			tick++;
+			plugin.onGameTick(new GameTick());
+		}
+	}
+
+	private void chat(ChatMessageType type, String message)
+	{
+		plugin.onChatMessage(new ChatMessage(null, type, "", message, null, 0));
+	}
+
+	private void finishTheatre()
+	{
+		ticks(10);
+		chat(ChatMessageType.GAMEMESSAGE, "Theatre of Blood completion time: <col=ff0000>12:45.60</col>. Personal best: 12:00.00");
+		chat(ChatMessageType.GAMEMESSAGE, "Your completed Theatre of Blood count is: <col=ff0000>73</col>.");
+		ticks(2);
+	}
+
+	private void loot(String source, int... ids)
+	{
+		List<ItemStack> stacks = new java.util.ArrayList<>();
+		for (int id : ids)
+		{
+			stacks.add(new ItemStack(id, 1));
+		}
+		plugin.onLootReceived(new LootReceived(source, -1,
+			Raid.in(source) == null ? LootRecordType.NPC : LootRecordType.EVENT, stacks, 1, null));
+		ticks(2);
+	}
+
+	private Submission newest() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() -> { });
+		return panel.newest();
+	}
+
+	@Test
+	public void dropWithTwoClanniesAndThreeOthers() throws Exception
+	{
+		theatre("Me", "Clannie", "Rando A", "Rando B", "Rando C");
+		finishTheatre();
+		assertNull("a time with non-members is not offered", newest());
+
+		// Everyone leaves before the chest is opened
+		theatre("Me");
+		loot("Theatre of Blood", BONES, SCYTHE);
+
+		Submission drop = newest();
+		assertEquals("Scythe of vitur (uncharged)", drop.getItem());
+		assertEquals("the pinned value beats a lower GE price", 1000, drop.getValue());
+		assertEquals(2, drop.clannies());
+		assertEquals(3, drop.nonClannies());
+		assertTrue(hasText(panel, "Who was there: 2 clan + 3 non-clan"));
+		assertNull(drop.problem());
+		verify(toolbar).openPanel(any());
+		assertTrue(submitButton(panel).isEnabled());
+
+		JsonObject data = DiscordSender.data(drop, "Me");
+		assertEquals("drop", data.get("type").getAsString());
+		assertEquals(5, data.getAsJsonArray("members").size());
+		render("drop");
+	}
+
+	@Test
+	public void clannieGotTheDrop() throws Exception
+	{
+		theatre("Me", "Clannie", "Rando A");
+		finishTheatre();
+		chat(ChatMessageType.GAMEMESSAGE, "Rando A found something special: Avernic defender hilt");
+		assertNull("a non-member's drop is ignored", newest());
+
+		chat(ChatMessageType.GAMEMESSAGE, "Clannie found something special: Avernic defender hilt");
+		chat(ChatMessageType.CLAN_MESSAGE, "Clannie received special loot from a raid: Avernic defender hilt.");
+		ticks(1);
+		Submission drop = newest();
+		assertEquals("Clannie", drop.getRecipient());
+		assertEquals(60, drop.getValue());
+		assertEquals(1, drop.nonClannies());
+		SwingUtilities.invokeAndWait(() -> panel.remove(drop));
+		assertNull("the clan broadcast is the same drop", newest());
+		verify(toolbar, never()).openPanel(any());
+	}
+
+	@Test
+	public void teamTimeIsSentByCommand() throws Exception
+	{
+		when(config.webhookUrl()).thenReturn("https://discord.com/api/webhooks/1/abc");
+		clan = Set.of("Me", "Clannie", "Third");
+		theatre("Me", "Clannie", "Third");
+		finishTheatre();
+		Submission time = newest();
+		assertEquals("Theatre of Blood", time.getSource());
+		assertEquals("12:45.60", time.getTime());
+		assertEquals(3, time.scale());
+		assertTrue(submitButton(panel).isEnabled());
+		render("time");
+
+		plugin.onCommandExecuted(new CommandExecuted("submit", new String[0]));
+		newest();
+		newest();
+		ArgumentCaptor<Consumer<String>> done = ArgumentCaptor.forClass(Consumer.class);
+		verify(sender).send(any(), eq(time), eq("Me"), done.capture());
+		done.getValue().accept("Discord is busy.");
+		assertNotNull("a failed send stays in the list", newest());
+		assertFalse(panel.isSending(time));
+		done.getValue().accept(null);
+		assertNull(newest());
+	}
+
+	@Test
+	public void soloTimesOnlyWhenNewPersonalBest() throws Exception
+	{
+		chat(ChatMessageType.GAMEMESSAGE, "Your TzTok-Jad kill count is: <col=ff0000>2</col>.");
+		chat(ChatMessageType.GAMEMESSAGE, "Fight duration: <col=ff0000>20:06</col>. Personal best: 19:19.");
+		assertNull(newest());
+		chat(ChatMessageType.GAMEMESSAGE, "Your TzTok-Jad kill count is: <col=ff0000>3</col>.");
+		chat(ChatMessageType.GAMEMESSAGE, "Fight duration: <col=ff0000>19:06</col> (new personal best).");
+		assertEquals("19:06.00", newest().getTime());
+	}
+
+	@Test
+	public void bossOutsideRaidTicksOnlyClannies() throws Exception
+	{
+		NPC corp = mock(NPC.class);
+		when(corp.getName()).thenReturn("Corporeal Beast");
+		NPC banker = mock(NPC.class);
+		when(banker.getName()).thenReturn("Banker");
+		players(player("Me", corp), player("Clannie", corp), player("Rando A", corp), player("Rando B", banker));
+		ticks(10);
+		loot("Corporeal Beast", SCYTHE);
+		Submission drop = newest();
+		assertEquals("the player at the bank was not there", 3, drop.getTeam().size());
+		assertEquals("Me, Clannie", drop.teamNames());
+	}
+
+	@Test
+	public void petIsOneDropNamedByTheCollectionLog() throws Exception
+	{
+		theatre("Me", "Clannie");
+		finishTheatre();
+		Submission time = newest();
+		chat(ChatMessageType.GAMEMESSAGE, "<col=ef1020>You have a funny feeling like you're being followed.</col>");
+		chat(ChatMessageType.GAMEMESSAGE, "New item added to your collection log: <col=ef1020>Lil' zik</col>");
+		ticks(12);
+		Submission pet = newest();
+		assertEquals("Lil' Zik", pet.getItem());
+		assertEquals(50, pet.getValue());
+		SwingUtilities.invokeAndWait(() -> panel.remove(pet));
+		assertEquals("nothing else was added", time, newest());
+	}
+
+	@Test
+	public void unnamedPetAsksForItsName() throws Exception
+	{
+		chat(ChatMessageType.GAMEMESSAGE, "You have a funny feeling like you would have been followed...");
+		ticks(8);
+		assertEquals("Fill in the item name", newest().problem());
+	}
+
+	@Test
+	public void warnsOnceWhenLootTrackerIsOff()
+	{
+		ticks(1);
+		verify(chat, never()).queue(any());
+		plugin.shutDown();
+		when(plugins.isPluginActive(lootTracker)).thenReturn(false);
+		ticks(3);
+		verify(chat).queue(any());
+	}
+
+	@Test
+	public void screenshotWaitsForTheChatLine() throws Exception
+	{
+		theatre("Me", "Clannie");
+		ticks(1);
+		chat(ChatMessageType.GAMEMESSAGE, "Clannie found something special: Avernic defender hilt");
+		ticks(1);
+		assertNull(newest().getScreenshot());
+		assertFalse(submitButton(panel).isEnabled());
+		ticks(1);
+		assertNotNull(newest().getScreenshot());
+		newest();
+		assertTrue(submitButton(panel).isEnabled());
+	}
+
+	@Test
+	public void screenshotCanBeRetaken() throws Exception
+	{
+		loot("Corporeal Beast", SCYTHE);
+		Submission drop = newest();
+		Screenshot first = drop.getScreenshot();
+		assertNotNull(first);
+
+		// The new frame only arrives after the click, so hold it back
+		List<Consumer<Image>> waiting = new java.util.ArrayList<>();
+		doAnswer(i ->
+		{
+			waiting.add(i.getArgument(0));
+			return null;
+		}).when(drawManager).requestNextFrameListener(any());
+		JButton retake = button(panel, "Retake screenshot");
+		SwingUtilities.invokeAndWait(retake::doClick);
+		assertFalse("the old picture cannot be sent", submitButton(panel).isEnabled());
+		assertFalse("one retake at a time", retake.isEnabled());
+
+		waiting.get(0).accept(new BufferedImage(800, 600, BufferedImage.TYPE_INT_ARGB));
+		newest();
+		assertNotNull(drop.getScreenshot());
+		assertTrue(first != drop.getScreenshot());
+		assertTrue(submitButton(panel).isEnabled());
+		assertTrue(retake.isEnabled());
+
+		SwingUtilities.invokeAndWait(() -> panel.setSending(drop, true, null));
+		assertFalse("not while it is being sent", retake.isEnabled());
+	}
+
+	/** Answers from {@link #website}, on the calling thread. */
+	private OkHttpClient websiteClient()
+	{
+		return new OkHttpClient.Builder()
+			.dispatcher(new Dispatcher(MoreExecutors.newDirectExecutorService()))
+			.addInterceptor(chain ->
+			{
+				String body = website.get(chain.request().url().encodedPath());
+				return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+					.code(body == null ? 404 : 200).message("")
+					.body(ResponseBody.create(MediaType.parse("application/json"), body == null ? "" : body))
+					.build();
+			})
+			.build();
+	}
+
+	private static PartyMember partyMember(String name, boolean loggedIn)
+	{
+		PartyMember member = mock(PartyMember.class);
+		when(member.getDisplayName()).thenReturn(name);
+		when(member.isLoggedIn()).thenReturn(loggedIn);
+		return member;
+	}
+
+	private void useWebsite()
+	{
+		website.put("/api/users", "[{\"displayName\":\"C\",\"mainRSN\":\"Clannie\",\"altRSN\":\"im_shaking\",\"points\":5},"
+			+ "{\"displayName\":\"D\",\"mainRSN\":null,\"altRSN\":null,\"alt2RSN\":\"second alt\"}]");
+		when(config.updateList()).thenReturn(true);
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup("sanitysubmissions");
+		changed.setKey("updateList");
+		plugin.onConfigChanged(changed);
+	}
+
+	@Test
+	public void partyIsOfferedWhenItDiffersFromWhoWasFighting() throws Exception
+	{
+		NPC man = mock(NPC.class);
+		when(man.getName()).thenReturn("Man");
+		// Clannie stands next to me without fighting, a stranger walks by
+		players(player("Me", man), player("Clannie", null), player("Rando A", null));
+		List<PartyMember> members = List.of(partyMember("Me", true), partyMember("Clannie", true),
+			partyMember("im shaking", true), partyMember("Offline", false));
+		when(partyService.getMembers()).thenReturn(members);
+		ticks(10);
+		loot("Man", SCYTHE);
+
+		Submission drop = newest();
+		assertEquals("only I was fighting", "Me", drop.teamNames());
+		assertEquals("Clannie can be ticked, strangers are left out",
+			List.of(new Teammate("Me", true, true), new Teammate("Clannie", true, false)), drop.getTeam());
+		render("choice");
+
+		JToggleButton party = toggle(panel, "Party (3)");
+		SwingUtilities.invokeAndWait(party::doClick);
+		render("party");
+		assertEquals("Me, Clannie, im shaking", drop.teamNames());
+		assertEquals(1, drop.nonClannies());
+		assertTrue("says why a registered alt is not recognised", hasText(panel, "Use the clan website"));
+		assertTrue(hasText(panel, "Who was there: 2 clan + 1 non-clan"));
+		assertEquals(3, DiscordSender.data(drop, "Me").getAsJsonArray("members").size());
+		SwingUtilities.invokeAndWait(party::doClick);
+		assertEquals("a second click changes nothing", 3, drop.teamSize());
+		SwingUtilities.invokeAndWait(toggle(panel, "Nearby (1)")::doClick);
+		assertEquals("Me", drop.teamNames());
+	}
+
+	@Test
+	public void noQuestionWhenThePartyIsTheSame() throws Exception
+	{
+		NPC corp = mock(NPC.class);
+		when(corp.getName()).thenReturn("Corporeal Beast");
+		players(player("Me", corp), player("Clannie", corp));
+		List<PartyMember> members = List.of(partyMember("Me", true), partyMember("Clannie", true));
+		when(partyService.getMembers()).thenReturn(members);
+		ticks(10);
+		loot("Corporeal Beast", SCYTHE);
+		assertNull(newest().getOtherTeam());
+		assertFalse(hasText(panel, "Party ("));
+	}
+
+	@Test
+	public void theRaidPartyIsNeverQuestioned() throws Exception
+	{
+		List<PartyMember> members = List.of(partyMember("Me", true), partyMember("Someone Else", true));
+		when(partyService.getMembers()).thenReturn(members);
+		theatre("Me", "Clannie");
+		finishTheatre();
+		loot("Theatre of Blood", SCYTHE);
+		assertNull(newest().getOtherTeam());
+		assertEquals("Me, Clannie", newest().teamNames());
+	}
+
+	@Test
+	public void registeredAltsAreClanMembers() throws Exception
+	{
+		theatre("Me", "im shaking");
+		finishTheatre();
+		assertNull("unknown without the website", newest());
+
+		useWebsite();
+		ticks(200);
+		finishTheatre();
+		assertEquals("Me, im shaking", newest().teamNames());
+		assertEquals(0, newest().nonClannies());
+
+		loot("Theatre of Blood", SCYTHE);
+		assertEquals(2, newest().clannies());
+		assertFalse(hasText(panel, "Use the clan website"));
+	}
+
+	@Test
+	public void secondAltsAreClanMembers() throws Exception
+	{
+		useWebsite();
+		theatre("Me", "Second_Alt");
+		finishTheatre();
+		assertEquals(0, newest().nonClannies());
+
+		loot("Theatre of Blood", SCYTHE);
+		assertEquals(2, newest().clannies());
+	}
+
+	private static String date(int hoursFromNow)
+	{
+		return DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC).plusHours(hoursFromNow));
+	}
+
+	private void bingo(int startsInHours, int endsInHours)
+	{
+		website.put("/api/bingo/drop_names", "[{\"id\":1,\"name\":\"Sarachnis Cudgel\",\"value\":1.5},"
+			+ "{\"id\":2,\"name\":\"Scythe of Vitur\",\"value\":0},{\"id\":3,\"name\":null,\"value\":null}]");
+		website.put("/api/bingo/events", "[{\"id\":9,\"start_date\":null,\"end_date\":\"soon\",\"is_active\":0},"
+			+ "{\"id\":8,\"start_date\":\"" + date(startsInHours) + "\",\"end_date\":\"" + date(endsInHours)
+			+ "\",\"is_active\":0,\"wom_id\":null}]");
+		useWebsite();
+	}
+
+	@Test
+	public void cheapBingoItemsAreOfferedWhileABingoRuns() throws Exception
+	{
+		item(CUDGEL, "Sarachnis cudgel", 120_000L);
+		loot("Sarachnis", CUDGEL);
+		assertNull("the website is off", newest());
+
+		bingo(1, 48);
+		loot("Sarachnis", CUDGEL);
+		assertNull("it has not started", newest());
+
+		bingo(-48, -1);
+		loot("Sarachnis", CUDGEL);
+		assertNull("it is over", newest());
+
+		bingo(-1, 1);
+		loot("Sarachnis", CUDGEL, BONES);
+		assertEquals("Sarachnis cudgel", newest().getItem());
+		assertEquals(1, newest().getValue());
+		assertTrue("there is no other reason to submit it", newest().isBingo());
+		assertTrue(toggle(panel, "Bingo drop").isSelected());
+	}
+
+	@Test
+	public void valuableBingoItemsAreNotTickedForPlayersOutsideTheBingo() throws Exception
+	{
+		bingo(-1, 1);
+		loot("Theatre of Blood", SCYTHE);
+		assertFalse(newest().isBingo());
+		verify(chat, atLeastOnce()).queue(argThat(m -> m.getRuneLiteFormattedMessage().contains("on the bingo list")));
+	}
+
+	@Test
+	public void turningTheWebsiteOffForgetsTheBingo() throws Exception
+	{
+		item(CUDGEL, "Sarachnis cudgel", 120_000L);
+		bingo(-1, 1);
+		when(config.updateList()).thenReturn(false);
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup("sanitysubmissions");
+		changed.setKey("updateList");
+		plugin.onConfigChanged(changed);
+		loot("Sarachnis", CUDGEL);
+		assertNull(newest());
+	}
+
+	@Test
+	public void onlyDropsCanBeTickedForBingo() throws Exception
+	{
+		theatre("Me", "Clannie");
+		finishTheatre();
+		assertNull("times have no bingo", toggle(panel, "Bingo drop"));
+
+		loot("Theatre of Blood", SCYTHE);
+		JToggleButton box = toggle(panel, "Bingo drop");
+		assertFalse(box.isSelected());
+		assertFalse(newest().isBingo());
+		box.doClick();
+		assertTrue(newest().isBingo());
+		box.doClick();
+		assertFalse(newest().isBingo());
+	}
+
+	private static boolean hasText(Container within, String text)
+	{
+		for (Component child : within.getComponents())
+		{
+			String label = child instanceof JLabel ? ((JLabel) child).getText()
+				: child instanceof AbstractButton ? ((AbstractButton) child).getText() : null;
+			String tooltip = child instanceof JComponent ? ((JComponent) child).getToolTipText() : null;
+			if ((label + tooltip).contains(text)
+				|| child instanceof Container && hasText((Container) child, text))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static JToggleButton toggle(Container within, String text)
+	{
+		for (Component child : within.getComponents())
+		{
+			if (child instanceof JToggleButton && ((JToggleButton) child).getText().equals(text))
+			{
+				return (JToggleButton) child;
+			}
+			JToggleButton nested = child instanceof Container ? toggle((Container) child, text) : null;
+			if (nested != null)
+			{
+				return nested;
+			}
+		}
+		return null;
+	}
+
+	@Test
+	public void decimalMinimumAndRoundingUp() throws Exception
+	{
+		assertEquals("the default", 2.5, config.minimumValue(), 0);
+		item(BONES, "Bones", 2_499_999L);
+		loot("Goblin", BONES);
+		assertNull("just under the minimum", newest());
+
+		long[][] pricesAndMillions = {{2_500_000, 3}, {3_000_000, 3}, {3_000_001, 4}, {7_100_000, 8}};
+		for (long[] expected : pricesAndMillions)
+		{
+			item(BONES, "Bones", expected[0]);
+			loot("Goblin", BONES);
+			assertEquals(expected[1], newest().getValue());
+		}
+	}
+
+	@Test
+	public void cheapLootIsIgnored() throws Exception
+	{
+		loot("Goblin", BONES);
+		assertNull(newest());
+	}
+
+	@Test
+	public void twoLootsOfTheSameItemAreTwoDrops() throws Exception
+	{
+		loot("Corporeal Beast", SCYTHE);
+		Submission first = newest();
+		ticks(50);
+		loot("Corporeal Beast", SCYTHE);
+		assertTrue(first != newest());
+	}
+
+	/** The ::sim commands of the test client, through the real plugin. */
+	@Test
+	public void simulatorCommands() throws Exception
+	{
+		when(plugins.getPlugins()).thenReturn(List.of(lootTracker, plugin));
+		ClanMember mate = mock(ClanMember.class);
+		when(mate.getName()).thenReturn("Clannie");
+		ClanSettings settings = client.getClanSettings();
+		when(settings.getMembers()).thenReturn(List.of(mate));
+		ItemPrice scythe = new ItemPrice();
+		scythe.setId(SCYTHE);
+		scythe.setName("Scythe of vitur (uncharged)");
+		when(items.search("Scythe of vitur (uncharged)")).thenReturn(List.of(scythe));
+		SimulatorPlugin simulator = injector.getInstance(SimulatorPlugin.class);
+
+		Submission drop = simulate(simulator, "simdrop");
+		assertEquals("Scythe of vitur (uncharged)", drop.getItem());
+		assertEquals("Me, Clannie, " + SimulatorPlugin.OUTSIDER, drop.teamNames());
+		assertEquals(1, drop.nonClannies());
+		assertNull(drop.problem());
+
+		Submission again = simulate(simulator, "simdrop");
+		assertTrue("every ::simdrop is a new drop", again != drop);
+
+		Submission mates = simulate(simulator, "simmate");
+		assertEquals("Clannie", mates.getRecipient());
+		assertEquals("Avernic Defender Hilt", mates.getItem());
+
+		assertEquals("Lil' Zik", simulate(simulator, "simpet").getItem());
+
+		String[][] raids = {{"tob", "Theatre of Blood"}, {"toa", "Tombs of Amascut"},
+			{"cox", "Chambers of Xeric"}, {"tfa", "The Fractured Archives"}};
+		for (String[] raid : raids)
+		{
+			Submission time = simulate(simulator, "simtime", raid[0]);
+			assertEquals(raid[1], time.getSource());
+			assertEquals("Me, Clannie", time.teamNames());
+			assertFalse("the clan's time is the random one", List.of("10:00.00", "59:59.00").contains(time.getTime()));
+			assertNull(time.problem());
+		}
+
+		clan = Set.of("Me", "Clannie", "Two Words");
+		simulate(simulator, "simteam", "Clannie,", "Two", "Words");
+		assertEquals("Me, Clannie, Two Words", simulate(simulator, "simtime").teamNames());
+	}
+
+	private Submission simulate(SimulatorPlugin simulator, String command, String... arguments) throws Exception
+	{
+		simulator.onCommandExecuted(new CommandExecuted(command, arguments));
+		ticks(10);
+		return newest();
+	}
+
+	private static JButton submitButton(Container within)
+	{
+		return button(within, "Submit");
+	}
+
+	private static JButton button(Container within, String text)
+	{
+		for (Component child : within.getComponents())
+		{
+			if (child instanceof JButton && ((JButton) child).getText().equals(text))
+			{
+				return (JButton) child;
+			}
+			JButton nested = child instanceof Container ? button((Container) child, text) : null;
+			if (nested != null)
+			{
+				return nested;
+			}
+		}
+		return null;
+	}
+
+	/** The panel in a real but invisible window, because Swing only lays out again inside one. */
+	private JFrame window;
+
+	private void render(String name) throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			if (window == null)
+			{
+				window = new JFrame();
+				window.setUndecorated(true);
+				window.add(panel);
+				window.pack();
+				window.setSize(225, 1200);
+			}
+			window.validate();
+			int height = 20;
+			for (Component c : panel.getComponents())
+			{
+				height += c.getPreferredSize().height + 8;
+			}
+			BufferedImage image = new BufferedImage(225, height, BufferedImage.TYPE_INT_RGB);
+			Graphics2D g = image.createGraphics();
+			panel.paint(g);
+			try
+			{
+				File file = new File("build/preview-" + name + ".png");
+				file.getParentFile().mkdirs();
+				ImageIO.write(image, "png", file);
+			}
+			catch (java.io.IOException e)
+			{
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+}

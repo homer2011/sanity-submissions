@@ -1,0 +1,62 @@
+// Numbered zips for testing before the plugin is on the Plugin Hub. Not part of the published plugin.
+tasks.register('shadowJar', Jar) {
+	dependsOn configurations.testRuntimeClasspath
+	manifest {
+		attributes('Main-Class': 'com.sanitysubmissions.SanitySubmissionsPluginTest', 'Multi-Release': true,
+			'Implementation-Version': project.version)
+	}
+
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from sourceSets.main.output
+	from sourceSets.test.output
+	from {
+		configurations.testRuntimeClasspath.collect { file ->
+			file.isDirectory() ? file : zipTree(file)
+		}
+	}
+
+	exclude 'META-INF/INDEX.LIST'
+	exclude 'META-INF/*.SF'
+	exclude 'META-INF/*.DSA'
+	exclude 'META-INF/*.RSA'
+	exclude '**/module-info.class'
+
+	group = BasePlugin.BUILD_GROUP
+	archiveClassifier.set('shadow')
+	archiveFileName.set("${rootProject.name}-${project.version}-all.jar")
+}
+
+// Everything a tester needs on Windows. Build it again after a RuneLite update.
+tasks.register('testerZip', Zip) {
+	from(tasks.named('shadowJar')) {
+		rename { 'sanity-submissions.jar' }
+	}
+	from 'tester'
+	group = BasePlugin.BUILD_GROUP
+	destinationDirectory = layout.buildDirectory
+	archiveFileName = "sanity-submissions-tester v${project.version}.zip"
+	mustRunAfter 'test'
+}
+
+// The whole folder without what Gradle can make again, saved next to it
+tasks.register('folderZip', Zip) {
+	from(projectDir) {
+		into 'sanity-submissions'
+		exclude '.git', '.gradle', 'build', '.idea', 'out'
+	}
+	destinationDirectory = projectDir.parentFile
+	archiveFileName = "sanity-submissions v${project.version}.zip"
+	mustRunAfter 'test'
+}
+
+// ./gradlew release: tests, then makes both numbered zips. Never replaces a version that was already given out.
+tasks.register('release') {
+	dependsOn 'test', 'testerZip', 'folderZip'
+	group = BasePlugin.BUILD_GROUP
+}
+gradle.taskGraph.whenReady { graph ->
+	def folder = new File(projectDir.parentFile, "sanity-submissions v${project.version}.zip")
+	if (graph.hasTask(':release') && folder.exists()) {
+		throw new GradleException("v${project.version} was already released. Raise the version in runelite-plugin.properties first.")
+	}
+}
