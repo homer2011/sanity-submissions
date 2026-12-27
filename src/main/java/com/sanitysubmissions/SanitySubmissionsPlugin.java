@@ -49,6 +49,7 @@ import net.runelite.client.plugins.loottracker.LootTrackerPlugin;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.http.api.item.ItemPrice;
 import net.runelite.http.api.loottracker.LootRecordType;
@@ -76,6 +77,7 @@ public class SanitySubmissionsPlugin extends Plugin
 	private static final int SAME_DROP_TICKS = 500;
 
 	private static final int MAX_BYSTANDERS = 8;
+	private static final int CLAN_NEWS_INTERVAL_TICKS = 10;
 
 	/** Worlds with their own economy or progress, where drops and times do not count. */
 	private static final EnumSet<WorldType> IGNORED_WORLDS = EnumSet.of(
@@ -107,6 +109,10 @@ public class SanitySubmissionsPlugin extends Plugin
 	private DiscordSender sender;
 	@Inject
 	private ClanWebsite website;
+	@Inject
+	private OverlayManager overlayManager;
+	@Inject
+	private CodewordOverlay codewordOverlay;
 
 	private DropCatalog catalog;
 	private CompletionParser completions;
@@ -123,6 +129,7 @@ public class SanitySubmissionsPlugin extends Plugin
 	private String lastLootSource;
 	private int lastLootTick;
 	private boolean lootTrackerChecked;
+	private boolean bingoAnnounced;
 
 	@Value
 	private static class Offered
@@ -155,6 +162,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			.panel(panel)
 			.build();
 		clientToolbar.addNavigation(navButton);
+		overlayManager.add(codewordOverlay);
 		website.reload(catalog);
 	}
 
@@ -162,6 +170,7 @@ public class SanitySubmissionsPlugin extends Plugin
 	protected void shutDown()
 	{
 		clientToolbar.removeNavigation(navButton);
+		overlayManager.remove(codewordOverlay);
 		clientThread.invoke(this::forgetCharacter);
 	}
 
@@ -176,6 +185,7 @@ public class SanitySubmissionsPlugin extends Plugin
 		petName = null;
 		lastLootSource = null;
 		lootTrackerChecked = false;
+		bingoAnnounced = false;
 	}
 
 	@Subscribe
@@ -212,6 +222,10 @@ public class SanitySubmissionsPlugin extends Plugin
 		}
 
 		int tick = client.getTickCount();
+		if (tick % CLAN_NEWS_INTERVAL_TICKS == 0)
+		{
+			showClanNews();
+		}
 		awaitingScreenshot.entrySet().removeIf(entry ->
 		{
 			if (tick - entry.getValue() < SCREENSHOT_DELAY_TICKS)
@@ -244,6 +258,20 @@ public class SanitySubmissionsPlugin extends Plugin
 			offerDrop(party.selfName(), entry.getKey(), 0, lootSource(), false, false);
 			return true;
 		});
+	}
+
+	/** Checked again and again, because the website may answer some time after the login. */
+	private void showClanNews()
+	{
+		String progress = website.rankProgress(party.selfName());
+		SwingUtilities.invokeLater(() -> panel.setRankProgress(progress));
+
+		String bingo = bingoAnnounced ? null : website.bingoNews();
+		if (bingo != null)
+		{
+			bingoAnnounced = true;
+			say(bingo);
+		}
 	}
 
 	/** Own drops are read from the Loot Tracker's events. RuneLite does not allow declaring that it is needed. */

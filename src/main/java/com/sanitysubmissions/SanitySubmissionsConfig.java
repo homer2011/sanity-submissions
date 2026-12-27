@@ -90,7 +90,7 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "updateList",
 		name = "Use the clan website",
-		description = "Get the clan's current pinned values, registered alts and bingo items from sanityosrs.com when you log in. During a bingo, items on the bingo list are offered whatever they are worth.",
+		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in. During a bingo, items on the bingo list are offered whatever they are worth.",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
 		section = drops,
 		position = 4
@@ -98,6 +98,18 @@ public interface SanitySubmissionsConfig extends Config
 	default boolean updateList()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = "bingoCodeword",
+		name = "Bingo codeword",
+		description = "Shows this word and the time on the screen, so they are in every screenshot. Empty hides it.",
+		section = drops,
+		position = 5
+	)
+	default String bingoCodeword()
+	{
+		return "";
 	}
 
 	@ConfigItem(

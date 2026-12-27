@@ -41,6 +41,7 @@ class SubmissionPanel extends PluginPanel
 	private final List<Submission> pending = new ArrayList<>();
 	private final Map<Submission, Card> cards = new HashMap<>();
 	private final JLabel status = new JLabel();
+	private final JLabel rankProgress = new JLabel();
 	private final JPanel list = new JPanel();
 	private final Consumer<Submission> onSubmit;
 	private final Consumer<Submission> onRetake;
@@ -68,10 +69,13 @@ class SubmissionPanel extends PluginPanel
 		title.setForeground(Color.WHITE);
 		status.setFont(FontManager.getRunescapeSmallFont());
 		status.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		rankProgress.setFont(FontManager.getRunescapeSmallFont());
+		rankProgress.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		JPanel header = new JPanel(new BorderLayout(0, 4));
 		header.setOpaque(false);
 		header.add(title, BorderLayout.NORTH);
-		header.add(status, BorderLayout.CENTER);
+		header.add(rankProgress, BorderLayout.CENTER);
+		header.add(status, BorderLayout.SOUTH);
 
 		list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
 		list.setOpaque(false);
@@ -137,6 +141,12 @@ class SubmissionPanel extends PluginPanel
 	Submission newest()
 	{
 		return pending.isEmpty() ? null : pending.get(0);
+	}
+
+	/** The user's points and next rank, or null when they are not known. */
+	void setRankProgress(@Nullable String text)
+	{
+		rankProgress.setText(text == null ? "" : wrap(text));
 	}
 
 	private void showStatus()

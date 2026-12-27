@@ -6,6 +6,7 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
@@ -31,6 +32,10 @@ import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.NPC;
@@ -83,6 +88,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -102,6 +108,7 @@ public class ScenarioTest
 	private final LootTrackerPlugin lootTracker = mock(LootTrackerPlugin.class);
 	private final DrawManager drawManager = mock(DrawManager.class);
 	private final PartyService partyService = mock(PartyService.class);
+	private final OverlayManager overlays = mock(OverlayManager.class);
 	/** Path to the JSON the clan's website returns. Anything else is a 404. */
 	private final Map<String, String> website = new HashMap<>();
 	private final WorldView world = mock(WorldView.class);
@@ -169,6 +176,7 @@ public class ScenarioTest
 			binder.bind(PartyService.class).toInstance(partyService);
 			binder.bind(SanitySubmissionsConfig.class).toInstance(config);
 			binder.bind(DiscordSender.class).toInstance(sender);
+			binder.bind(OverlayManager.class).toInstance(overlays);
 		});
 		plugin = injector.getInstance(SanitySubmissionsPlugin.class);
 
@@ -471,7 +479,12 @@ public class ScenarioTest
 	{
 		website.put("/api/users", "[{\"displayName\":\"C\",\"mainRSN\":\"Clannie\",\"altRSN\":\"im_shaking\",\"points\":5},"
 			+ "{\"displayName\":\"D\",\"mainRSN\":null,\"altRSN\":null,\"alt2RSN\":\"second alt\"}]");
-		when(config.updateList()).thenReturn(true);
+		website(true);
+	}
+
+	private void website(boolean on)
+	{
+		when(config.updateList()).thenReturn(on);
 		ConfigChanged changed = new ConfigChanged();
 		changed.setGroup("sanitysubmissions");
 		changed.setKey("updateList");
@@ -619,13 +632,101 @@ public class ScenarioTest
 	{
 		item(CUDGEL, "Sarachnis cudgel", 120_000L);
 		bingo(-1, 1);
-		when(config.updateList()).thenReturn(false);
-		ConfigChanged changed = new ConfigChanged();
-		changed.setGroup("sanitysubmissions");
-		changed.setKey("updateList");
-		plugin.onConfigChanged(changed);
+		website(false);
 		loot("Sarachnis", CUDGEL);
 		assertNull(newest());
+	}
+
+	private void said(int times, String text)
+	{
+		verify(chat, times(times)).queue(argThat(m -> m.getRuneLiteFormattedMessage().contains(text)));
+	}
+
+	private static String event(String name, int startsInHours, int endsInHours)
+	{
+		return "{\"name\":\"" + name + "\",\"start_date\":\"" + date(startsInHours) + "\",\"end_date\":\"" + date(endsInHours) + "\"}";
+	}
+
+	private void login()
+	{
+		GameStateChanged state = new GameStateChanged();
+		state.setGameState(GameState.LOGIN_SCREEN);
+		plugin.onGameStateChanged(state);
+		state.setGameState(GameState.LOGGED_IN);
+		plugin.onGameStateChanged(state);
+		ticks(30);
+	}
+
+	@Test
+	public void bingoIsAnnouncedOncePerLogin()
+	{
+		login();
+		said(0, "starts in");
+		website.put("/api/bingo/events", "[" + event("Far away", 24 * 9, 24 * 12) + "," + event("Winter Levels", 49, 90) + ","
+			+ event("Old one", -90, -40) + ",{\"name\":\"Broken\",\"start_date\":null,\"end_date\":\"soon\"}]");
+		useWebsite();
+		login();
+		said(1, "Winter Levels starts in 2 days.");
+		said(0, "Far away");
+		said(0, "Old one");
+		said(0, "Broken");
+		login();
+		said(2, "Winter Levels starts in 2 days.");
+	}
+
+	@Test
+	public void runningBingoSaysWhenItEnds()
+	{
+		website.put("/api/bingo/events", "[" + event("Winter Levels", -5, 1) + "]");
+		useWebsite();
+		login();
+		said(1, "Winter Levels is running and ends in 1 hour.");
+	}
+
+	private void rank(int points, int rankId, int diaryPoints, int masterDiaries, String expected) throws Exception
+	{
+		website.put("/api/ranks", "{\"data\":[{\"id\":8,\"name\":\"HERO\",\"pointRequirement\":12000,\"diaryPointRequirement\":75,"
+			+ "\"masterDiaryRequirement\":3},{\"id\":7,\"name\":\"NOBLE\",\"pointRequirement\":12000,\"diaryPointRequirement\":0,"
+			+ "\"masterDiaryRequirement\":0}]}");
+		useWebsite();
+		website.put("/api/users", "[{\"mainRSN\":\"Someone\",\"alt2RSN\":\"me\",\"points\":" + points + ",\"rankId\":" + rankId
+			+ ",\"diaryPoints\":" + diaryPoints + ",\"masterDiaryPoints\":" + masterDiaries + "}]");
+		website(true);
+		ticks(10);
+		newest();
+		assertTrue(expected, hasText(panel, expected));
+	}
+
+	@Test
+	public void showsWhatTheNextRankTakes() throws Exception
+	{
+		rank(11500, 6, 0, 0, "11,500 points. Next rank NOBLE: 500 more points.");
+		rank(12500, 7, 40, 1, "12,500 points. Next rank HERO: 75 diary points (you have 40) or 3 master diaries (you have 1).");
+		render("rank");
+		rank(11999, 7, 40, 1, "Next rank HERO: 1 more point and 75 diary points");
+		rank(12500, 7, 40, 3, "12,500 points. Next rank HERO.");
+		rank(50000, 8, 0, 0, "50,000 points. You have the highest rank.");
+		website(false);
+		ticks(10);
+		newest();
+		assertFalse("gone when the website is turned off", hasText(panel, "highest rank"));
+	}
+
+	@Test
+	public void codewordIsOnlyShownWhenFilledIn() throws Exception
+	{
+		CodewordOverlay overlay = injector.getInstance(CodewordOverlay.class);
+		verify(overlays).add(any(CodewordOverlay.class));
+		BufferedImage image = new BufferedImage(200, 60, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = image.createGraphics();
+		g.setFont(FontManager.getRunescapeFont());
+		assertNull(overlay.render(g));
+		when(config.bingoCodeword()).thenReturn(" Bald eagle ");
+		// The background gets its size from the frame before, as in the game
+		overlay.render(g);
+		Dimension size = overlay.render(g);
+		assertTrue("two lines, but was " + size, size.height > 30);
+		ImageIO.write(image, "png", new File("build/preview-codeword.png"));
 	}
 
 	@Test

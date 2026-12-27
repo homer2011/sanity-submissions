@@ -14,6 +14,10 @@ If a clanmate on your raid team gets the drop, it is added to your side panel to
 
 Submissions are kept until you send or dismiss them, up to the last 10. They are gone when RuneLite closes.
 
+**Bingo codeword:** fill it in in the settings, and it is shown on the screen with the time in UTC, so it is in every screenshot. Hold Alt to move it.
+
+With "Use the clan website" on, the side panel also shows your points and what the next rank takes, and a chat line at login tells about a bingo that is running or starts within a week.
+
 ## Who counts as on the team
 
 - **Raids:** everyone in the raid party when the raid was completed.
@@ -28,14 +32,14 @@ You can tick, untick and add players before sending. If the picture is not clear
 
 Nothing is sent until you submit. A submission contains your name, the drop or time, the names of the ticked players and a screenshot of the game window. The screenshot includes your chat box, so look at the preview first.
 
-"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, the registered RSNs, and the bingo items and dates from sanityosrs.com when you log in. It sends nothing about you, but the website sees your IP address.
+"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. It sends nothing about you, but the website sees your IP address.
 
 ## For reviewers
 
 All network traffic is in two files:
 
 - `DiscordSender`: one POST to the webhook the user pasted in, and only when they submit. Other hosts than Discord are refused.
-- `ClanWebsite`: four GET requests to sanityosrs.com. Off by default, with the IP address warning on the setting.
+- `ClanWebsite`: five GET requests to sanityosrs.com. Off by default, with the IP address warning on the setting.
 
 The rest, in the order it is easiest to read:
 
@@ -45,6 +49,7 @@ The rest, in the order it is easiest to read:
 | `PartyTracker` | Works out who was on the team |
 | `CompletionParser`, `LootMessage` | Read the game's chat messages |
 | `SubmissionPanel` | The side panel |
+| `CodewordOverlay` | The bingo codeword on the screen |
 | `Submission`, `Teammate`, `Completion`, `Screenshot`, `Raid`, `Names`, `DropCatalog` | Small data classes and helpers |
 
 It adds no dependencies, uses no reflection, writes no files and sends no input to the game. `src/test` and `tester` are not part of the published plugin.
@@ -71,7 +76,7 @@ The standard team is you and the first other member on the clan list, plus "Test
 
 For each new version, raise `version` in `runelite-plugin.properties` and run `./gradlew release`. It runs the tests and makes two numbered zips:
 
-- `build/sanity-submissions-tester v1.7.zip` for Windows users with RuneLite installed. It has the plugin without the `::sim` commands, a `start.bat` and instructions.
-- `../sanity-submissions v1.7.zip`, a copy of this folder without the build output.
+- `build/sanity-submissions-tester v1.8.zip` for Windows users with RuneLite installed. It has the plugin without the `::sim` commands, a `start.bat` and instructions.
+- `../sanity-submissions v1.8.zip`, a copy of this folder without the build output.
 
 The side panel shows the version. Make a new version after a RuneLite update too.

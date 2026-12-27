@@ -14,7 +14,9 @@ SET UP (once)
    Do not share that link.
 2. Turn on "Use the clan website" in the same settings, so registered alts count as clan members
    and cheap bingo items show up during a bingo.
+   It also shows your points and next rank in the side panel, and tells you when a bingo is near.
 3. Make sure the Loot Tracker plugin is on.
+4. Playing a bingo? Fill in Bingo codeword. It is shown on the screen with the time. Hold Alt to move it.
 
 USE
 - Drops: the side panel opens. Check the item, value and team, then press Submit.
