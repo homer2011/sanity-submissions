@@ -1,6 +1,7 @@
 package com.sanitysubmissions;
 
 import com.google.inject.Provides;
+import java.awt.Color;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -9,13 +10,16 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
+import javax.inject.Provider;
 import javax.swing.SwingUtilities;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -24,10 +28,13 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.WorldType;
 import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.MessageNode;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ResizeableChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
@@ -50,6 +57,7 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.http.api.item.ItemPrice;
 import net.runelite.http.api.loottracker.LootRecordType;
@@ -63,7 +71,19 @@ import okhttp3.HttpUrl;
 )
 public class SanitySubmissionsPlugin extends Plugin
 {
+	/** RuneLite puts its own name and version in front of it. */
+	static final String USER_AGENT = "sanity-submissions";
 	private static final String COMMAND = "submit";
+	private static final String CHAT_TAG = "[Sanity] ";
+	// For the normal beige chatbox
+	private static final Color SANITY = new Color(0x0A4A8F);
+	private static final Color APPROVED = new Color(0x0B6B2E);
+	private static final Color DENIED = new Color(0xA31515);
+	/** What replaces them on a transparent chatbox, where dark colors are hard to read. */
+	private static final Map<Color, Color> BRIGHT = Map.of(
+		SANITY, new Color(0x22D3EE),
+		APPROVED, new Color(0x3DDC7F),
+		DENIED, new Color(0xFF6060));
 	private static final int MILLION = 1_000_000;
 
 	private static final Pattern PET = Pattern.compile("^You (?:have a funny feeling like you|feel something weird sneaking)");
@@ -102,6 +122,8 @@ public class SanitySubmissionsPlugin extends Plugin
 	@Inject
 	private SanitySubmissionsConfig config;
 	@Inject
+	private ConfigManager settings;
+	@Inject
 	private PartyTracker party;
 	@Inject
 	private PartyService partyService;
@@ -113,10 +135,14 @@ public class SanitySubmissionsPlugin extends Plugin
 	private OverlayManager overlayManager;
 	@Inject
 	private CodewordOverlay codewordOverlay;
+	@Inject
+	private Provider<BingoPanel> bingoPanels;
 
 	private DropCatalog catalog;
 	private CompletionParser completions;
 	private SubmissionPanel panel;
+	private HistoryPanel history;
+	private BingoPanel bingoPanel;
 	private NavigationButton navButton;
 
 	/** Submissions without a screenshot yet, and the tick they were offered. */
@@ -124,6 +150,8 @@ public class SanitySubmissionsPlugin extends Plugin
 	/** Player and item to when it was offered. Used to spot the same drop reported twice. */
 	private final Map<String, Offered> offered = new HashMap<>();
 	private final Map<String, Integer> newItems = new HashMap<>();
+	/** Said in the chat at the next tick, because there is no chat before the login. */
+	private final Queue<PastSubmission> reviewed = new ConcurrentLinkedQueue<>();
 	private int petTick = -1;
 	private String petName;
 	private String lastLootSource;
@@ -149,7 +177,11 @@ public class SanitySubmissionsPlugin extends Plugin
 	{
 		catalog = new DropCatalog();
 		completions = new CompletionParser();
-		panel = new SubmissionPanel(catalog, config, this::submit, this::takeScreenshot,
+		bingoPanel = bingoPanels.get();
+		bingoPanel.start();
+		history = new HistoryPanel(website, config, settings, reviewed::add);
+		history.start();
+		panel = new SubmissionPanel(history, bingoPanel, catalog, config, this::submit, this::takeScreenshot,
 			(name, answer) -> clientThread.invoke(() ->
 			{
 				boolean clan = isClanMember(name);
@@ -171,6 +203,8 @@ public class SanitySubmissionsPlugin extends Plugin
 	{
 		clientToolbar.removeNavigation(navButton);
 		overlayManager.remove(codewordOverlay);
+		bingoPanel.stop();
+		history.stop();
 		clientThread.invoke(this::forgetCharacter);
 	}
 
@@ -208,6 +242,8 @@ public class SanitySubmissionsPlugin extends Plugin
 		if (event.getGroup().equals(SanitySubmissionsConfig.GROUP) && event.getKey().equals("updateList"))
 		{
 			website.reload(catalog);
+			SwingUtilities.invokeLater(bingoPanel::reset);
+			SwingUtilities.invokeLater(history::reset);
 		}
 	}
 
@@ -219,6 +255,12 @@ public class SanitySubmissionsPlugin extends Plugin
 		{
 			lootTrackerChecked = true;
 			warnWithoutLootTracker();
+		}
+
+		for (PastSubmission submission = reviewed.poll(); submission != null; submission = reviewed.poll())
+		{
+			say(submission.status, ": " + submission + "."
+				+ (submission.reviewer == null ? "" : " Reviewed by " + submission.reviewer + "."));
 		}
 
 		int tick = client.getTickCount();
@@ -263,8 +305,14 @@ public class SanitySubmissionsPlugin extends Plugin
 	/** Checked again and again, because the website may answer some time after the login. */
 	private void showClanNews()
 	{
-		String progress = website.rankProgress(party.selfName());
-		SwingUtilities.invokeLater(() -> panel.setRankProgress(progress));
+		String name = party.selfName();
+		String progress = website.rankProgress(name);
+		SwingUtilities.invokeLater(() ->
+		{
+			panel.setRankProgress(progress);
+			bingoPanel.setPlayer(name);
+			history.setPlayer(name);
+		});
 
 		String bingo = bingoAnnounced ? null : website.bingoNews();
 		if (bingo != null)
@@ -395,8 +443,8 @@ public class SanitySubmissionsPlugin extends Plugin
 		// The clan rounds up to whole millions
 		int market = (int) Math.min(Submission.MAX_VALUE, (price + MILLION - 1) / MILLION);
 		drop.setValue(Math.max(market, entry == null ? 0 : entry.getValue()));
-		// Offered only for the bingo, so there is no other reason to submit it
-		drop.setBingo(onBingoList && !worthIt);
+		boolean bingo = !config.bingoCodeword().trim().isEmpty() || website.isBingoRunning();
+		drop.setBingo(bingo && website.canBeBingoItem(name));
 		fillTeam(drop, recipient, source);
 
 		boolean own = Names.same(recipient, party.selfName());
@@ -408,9 +456,9 @@ public class SanitySubmissionsPlugin extends Plugin
 		{
 			share += " Your party is different, so choose who was there.";
 		}
-		if (onBingoList && worthIt)
+		if (drop.isBingo())
 		{
-			share += " It is on the bingo list, so tick Bingo drop if you are playing.";
+			share += " Bingo drop is ticked, so untick it if this is not for the bingo.";
 		}
 		say((own ? "Drop to submit: " : recipient + " got a drop: ") + (name.isEmpty() ? "a pet" : name) + "." + share
 			+ " Check it in the side panel" + (own ? "." : ", in case they do not submit it."));
@@ -536,6 +584,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			panel.add(submission);
 			if (openPanel)
 			{
+				panel.showSubmissions();
 				clientToolbar.openPanel(navButton);
 			}
 		});
@@ -562,6 +611,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			else
 			{
 				// Drops carry points, so they are always checked first
+				panel.showSubmissions();
 				clientToolbar.openPanel(navButton);
 			}
 		});
@@ -601,6 +651,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			return;
 		}
 		panel.remove(submission);
+		history.loadAfterSending();
 		say("Sent. Press the green button under the bot's message in Discord to finish.");
 	}
 
@@ -656,14 +707,68 @@ public class SanitySubmissionsPlugin extends Plugin
 
 	private void say(String text)
 	{
-		chatMessageManager.queue(QueuedMessage.builder()
-			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(new ChatMessageBuilder()
-				.append(ChatColorType.HIGHLIGHT)
-				.append("[Sanity] ")
-				.append(ChatColorType.NORMAL)
-				.append(text)
-				.build())
-			.build());
+		say(null, text);
+	}
+
+	/** The text can start with a status, in green or red. */
+	private void say(@Nullable PastSubmission.Status status, String text)
+	{
+		clientThread.invoke(() ->
+		{
+			ChatMessageBuilder message = new ChatMessageBuilder().append(SANITY, CHAT_TAG);
+			if (status != null)
+			{
+				message.append(status == PastSubmission.Status.APPROVED ? APPROVED : DENIED, status.text);
+			}
+			chatMessageManager.queue(QueuedMessage.builder()
+				.type(ChatMessageType.CONSOLE)
+				.runeLiteFormattedMessage(colorForChatbox(message.append(ChatColorType.NORMAL).append(text).build()))
+				.build());
+		});
+	}
+
+	private String colorForChatbox(String message)
+	{
+		boolean transparent = client.isResized() && client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) != 0;
+		for (Map.Entry<Color, Color> color : BRIGHT.entrySet())
+		{
+			String dark = ColorUtil.colorTag(color.getKey());
+			String bright = ColorUtil.colorTag(color.getValue());
+			message = transparent ? message.replace(dark, bright) : message.replace(bright, dark);
+		}
+		return message;
+	}
+
+	/** RuneLite only adjusts its own colors when the chatbox changes, so this does it for the plugin's lines. */
+	private void recolorChat()
+	{
+		// Later, because the game may still be changing it
+		clientThread.invokeLater(() ->
+		{
+			for (MessageNode line : client.getMessages())
+			{
+				String message = line.getRuneLiteFormatMessage();
+				if (line.getType() == ChatMessageType.CONSOLE && message != null && message.contains(">" + CHAT_TAG + "<"))
+				{
+					line.setRuneLiteFormatMessage(colorForChatbox(message));
+				}
+			}
+			client.refreshChat();
+		});
+	}
+
+	@Subscribe
+	public void onResizeableChanged(ResizeableChanged event)
+	{
+		recolorChat();
+	}
+
+	@Subscribe
+	public void onVarbitChanged(VarbitChanged event)
+	{
+		if (event.getVarbitId() == VarbitID.CHATBOX_TRANSPARENCY)
+		{
+			recolorChat();
+		}
 	}
 }

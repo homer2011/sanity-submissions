@@ -9,14 +9,18 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,17 +29,23 @@ import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicHTML;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.IterableHashTable;
+import net.runelite.api.MessageNode;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.NPC;
@@ -46,10 +56,13 @@ import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ResizeableChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
@@ -111,6 +124,9 @@ public class ScenarioTest
 	private final OverlayManager overlays = mock(OverlayManager.class);
 	/** Path to the JSON the clan's website returns. Anything else is a 404. */
 	private final Map<String, String> website = new HashMap<>();
+	private final Map<String, String> savedSettings = new HashMap<>();
+	private final List<String> requested = new ArrayList<>();
+	private final Set<String> userAgents = new HashSet<>();
 	private final WorldView world = mock(WorldView.class);
 	private final SanitySubmissionsConfig config = mock(SanitySubmissionsConfig.class, Mockito.CALLS_REAL_METHODS);
 	private final Map<Integer, Integer> varbits = new HashMap<>();
@@ -150,6 +166,11 @@ public class ScenarioTest
 			i.<Runnable>getArgument(0).run();
 			return null;
 		}).when(clientThread).invoke(any(Runnable.class));
+		doAnswer(i ->
+		{
+			i.<Runnable>getArgument(0).run();
+			return null;
+		}).when(clientThread).invokeLater(any(Runnable.class));
 		ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
 		doAnswer(i ->
 		{
@@ -162,8 +183,14 @@ public class ScenarioTest
 			return null;
 		}).when(drawManager).requestNextFrameListener(any());
 
+		ConfigManager configManager = mock(ConfigManager.class);
+		when(configManager.getConfiguration(anyString(), anyString())).thenAnswer(i -> savedSettings.get(i.<String>getArgument(1)));
+		doAnswer(i -> savedSettings.put(i.getArgument(1), i.getArgument(2)))
+			.when(configManager).setConfiguration(anyString(), anyString(), anyString());
+
 		injector = Guice.createInjector(binder ->
 		{
+			binder.bind(ConfigManager.class).toInstance(configManager);
 			binder.bind(Client.class).toInstance(client);
 			binder.bind(ClientThread.class).toInstance(clientThread);
 			binder.bind(ClientToolbar.class).toInstance(toolbar);
@@ -458,6 +485,8 @@ public class ScenarioTest
 			.dispatcher(new Dispatcher(MoreExecutors.newDirectExecutorService()))
 			.addInterceptor(chain ->
 			{
+				requested.add(chain.request().url().toString());
+				userAgents.add(String.valueOf(chain.request().header("User-Agent")));
 				String body = website.get(chain.request().url().encodedPath());
 				return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
 					.code(body == null ? 404 : 200).message("")
@@ -614,17 +643,117 @@ public class ScenarioTest
 		loot("Sarachnis", CUDGEL, BONES);
 		assertEquals("Sarachnis cudgel", newest().getItem());
 		assertEquals(1, newest().getValue());
-		assertTrue("there is no other reason to submit it", newest().isBingo());
+		assertTrue(newest().isBingo());
 		assertTrue(toggle(panel, "Bingo drop").isSelected());
 	}
 
 	@Test
-	public void valuableBingoItemsAreNotTickedForPlayersOutsideTheBingo() throws Exception
+	public void dropsAreTickedWhileABingoRuns() throws Exception
 	{
+		bingo(1, 48);
+		loot("Theatre of Blood", SCYTHE);
+		assertFalse("it has not started", newest().isBingo());
+		said(0, "Bingo drop is ticked");
+
 		bingo(-1, 1);
+		ticks(200);
+		loot("Theatre of Blood", SCYTHE);
+		assertTrue(newest().isBingo());
+		assertTrue(toggle(panel, "Bingo drop").isSelected());
+		said(1, "Bingo drop is ticked");
+
+		int bow = 20997;
+		item(bow, "Twisted bow", 1_500_000_000L);
+		loot("Chambers of Xeric", bow);
+		assertEquals("Twisted Bow", newest().getItem());
+		assertFalse("the bot refuses items that are not on the list", newest().isBingo());
+	}
+
+	@Test
+	public void dropsAreTickedWithACodeword() throws Exception
+	{
+		when(config.bingoCodeword()).thenReturn("  ");
 		loot("Theatre of Blood", SCYTHE);
 		assertFalse(newest().isBingo());
-		verify(chat, atLeastOnce()).queue(argThat(m -> m.getRuneLiteFormattedMessage().contains("on the bingo list")));
+
+		when(config.bingoCodeword()).thenReturn("Bald eagle");
+		ticks(200);
+		loot("Theatre of Blood", SCYTHE);
+		assertTrue("also without the website", newest().isBingo());
+
+		// Listed under a longer or a shorter name than in the game
+		bingo(1, 48);
+		int mask = 26241;
+		item(mask, "Sarachnis cudgel (broken)", 90_000_000L);
+		loot("Sarachnis", mask);
+		assertTrue(newest().isBingo());
+		int part = 26242;
+		item(part, "Sarachnis", 90_000_000L);
+		loot("Sarachnis", part);
+		assertTrue(newest().isBingo());
+		int bow = 20997;
+		item(bow, "Twisted bow", 1_500_000_000L);
+		loot("Chambers of Xeric", bow);
+		assertFalse("known not to be on the list", newest().isBingo());
+	}
+
+	/** Every part that shows this exact text, with whether Swing would read it as HTML. */
+	private static List<Boolean> readAsHtml(Container within, String text)
+	{
+		List<Boolean> found = new ArrayList<>();
+		for (Component child : within.getComponents())
+		{
+			String shown = child instanceof JLabel ? ((JLabel) child).getText()
+				: child instanceof AbstractButton ? ((AbstractButton) child).getText() : null;
+			if (shown != null && shown.startsWith(text))
+			{
+				found.add(((JComponent) child).getClientProperty(BasicHTML.propertyKey) != null);
+			}
+			if (child instanceof Container)
+			{
+				found.addAll(readAsHtml((Container) child, text));
+			}
+		}
+		return found;
+	}
+
+	@Test
+	public void textFromTheWebsiteIsNeverReadAsHtml() throws Exception
+	{
+		String tag = "<html><b>x";
+		website.put("/api/plugin/bingo", board(date(48)).replace("Yama\"", tag + "\"").replace("Any 2 uniques", tag)
+			.replace("Oathplate legs", tag).replace("\"Mine\"", "\"" + tag + "\"").replace("Winter Levels", tag)
+			.replace("\"Raids\",\"description\":\"\"", "\"Raids\",\"description\":\"" + tag + " and much more text than fits\""));
+		useWebsite();
+		ticks(10);
+		openBingo();
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "&lt;html&gt;&lt;b&gt;x")));
+		assertEquals("tile, description and item", List.of(false, false, false), readAsHtml(panel, tag));
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "Raids")));
+		assertEquals("a long text is wrapped, with the tags shown as text", List.of(true),
+			readAsHtml(panel, SubmissionPanel.wrap(tag).replaceAll("</body.*", "")));
+		for (JComboBox<?> list : combos(panel))
+		{
+			JLabel shown = shownIn(list);
+			assertEquals(tag, shown.getText());
+			assertNull(shown.getClientProperty(BasicHTML.propertyKey));
+		}
+	}
+
+	private static <T> JLabel shownIn(JComboBox<T> list)
+	{
+		return (JLabel) list.getRenderer().getListCellRendererComponent(new JList<>(), list.getItemAt(list.getSelectedIndex()), 0, false, false);
+	}
+
+	@Test
+	public void websitesCanSeeWhichPluginAsks() throws Exception
+	{
+		website.put("/api/plugin/bingo", board(date(48)));
+		useWebsite();
+		ticks(10);
+		openBingo();
+		assertTrue(requested.size() > 5);
+		assertEquals(Set.of("sanity-submissions"), userAgents);
 	}
 
 	@Test
@@ -639,7 +768,78 @@ public class ScenarioTest
 
 	private void said(int times, String text)
 	{
-		verify(chat, times(times)).queue(argThat(m -> m.getRuneLiteFormattedMessage().contains(text)));
+		verify(chat, times(times)).queue(argThat(m -> m.getRuneLiteFormattedMessage().replaceAll("<[^>]*>", "").contains(text)));
+	}
+
+	private void saidWithColors(String text)
+	{
+		verify(chat).queue(argThat(m -> m.getRuneLiteFormattedMessage().contains(text)));
+	}
+
+	private void review(String approvedStatus, String deniedStatus)
+	{
+		String row = "{\"id\":%d,\"type\":\"drop\",\"name\":\"%s\",\"value\":1,\"date\":\"today\",\"reviewer\":\"Boss\",\"status\":\"%s\"}";
+		website.put("/api/plugin/submissions", "[" + String.format(row, 2, "Coins", deniedStatus) + ","
+			+ String.format(row, 1, "Bones", approvedStatus) + "]");
+	}
+
+	@Test
+	public void chatColorsFitTheChatbox() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() -> plugin.onCommandExecuted(new CommandExecuted("submit", new String[0])));
+		newest();
+		saidWithColors("<col=0a4a8f>[Sanity] </col><colNORMAL>There is nothing to submit.");
+
+		when(client.isResized()).thenReturn(true);
+		varbits.put(VarbitID.CHATBOX_TRANSPARENCY, 1);
+		review("review", "review");
+		useWebsite();
+		ticks(30);
+		openSubmissions();
+		review("approved", "denied");
+		openSubmissions();
+		ticks(1);
+		saidWithColors("<col=22d3ee>[Sanity] </col><col=3ddc7f>Approved</col><colNORMAL>: Bones (1m). Reviewed by Boss.");
+		saidWithColors("<col=22d3ee>[Sanity] </col><col=ff6060>Denied</col><colNORMAL>: Coins (1m). Reviewed by Boss.");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void chatLinesChangeColorWithTheChatbox()
+	{
+		String bright = "<col=22d3ee>[Sanity] </col><col=3ddc7f>Approved</col><colNORMAL>: Bones.";
+		String dark = "<col=0a4a8f>[Sanity] </col><col=0b6b2e>Approved</col><colNORMAL>: Bones.";
+		String[] ours = {bright};
+		MessageNode line = mock(MessageNode.class);
+		when(line.getType()).thenReturn(ChatMessageType.CONSOLE);
+		when(line.getRuneLiteFormatMessage()).thenAnswer(i -> ours[0]);
+		doAnswer(i -> ours[0] = i.getArgument(0)).when(line).setRuneLiteFormatMessage(anyString());
+		MessageNode other = mock(MessageNode.class);
+		when(other.getType()).thenReturn(ChatMessageType.CONSOLE);
+		when(other.getRuneLiteFormatMessage()).thenReturn("<col=22d3ee>Another plugin</col>");
+		MessageNode plain = mock(MessageNode.class);
+		when(plain.getType()).thenReturn(ChatMessageType.CONSOLE);
+		IterableHashTable<MessageNode> lines = mock(IterableHashTable.class);
+		when(lines.iterator()).thenAnswer(i -> List.of(plain, other, line).iterator());
+		when(client.getMessages()).thenReturn(lines);
+		varbits.put(VarbitID.CHATBOX_TRANSPARENCY, 1);
+
+		plugin.onResizeableChanged(new ResizeableChanged());
+		assertEquals("fixed mode is never transparent", dark, ours[0]);
+		when(client.isResized()).thenReturn(true);
+		plugin.onResizeableChanged(new ResizeableChanged());
+		assertEquals(bright, ours[0]);
+
+		varbits.put(VarbitID.CHATBOX_TRANSPARENCY, 0);
+		VarbitChanged changed = new VarbitChanged();
+		changed.setVarbitId(VarbitID.CHATBOX_TRANSPARENCY + 1);
+		plugin.onVarbitChanged(changed);
+		assertEquals("another setting", bright, ours[0]);
+		changed.setVarbitId(VarbitID.CHATBOX_TRANSPARENCY);
+		plugin.onVarbitChanged(changed);
+		assertEquals(dark, ours[0]);
+		verify(other, never()).setRuneLiteFormatMessage(any());
+		verify(client, times(3)).refreshChat();
 	}
 
 	private static String event(String name, int startsInHours, int endsInHours)
@@ -681,6 +881,277 @@ public class ScenarioTest
 		useWebsite();
 		login();
 		said(1, "Winter Levels is running and ends in 1 hour.");
+	}
+
+	/** A Levels board of 3 by 2, where the second level was just revealed by team Best. */
+	private static String board(String endDate)
+	{
+		return ("{'event':{'id':8,'name':'Winter Levels','start_date':'" + date(-5) + "','end_date':'" + endDate + "'},"
+			+ "'events':[{'id':8,'name':'Winter Levels'},{'id':3,'name':'Old bingo'}],"
+			+ "'levels':true,'rows':3,'cols':2,'revealed':2,'tileCount':6,'maxPoints':60.0,'tiles':["
+			+ "{'id':1,'slot':0,'level':0,'name':'Yama','description':'Any 2 uniques','type':'Unique','needed':1.0,'points':10.0,"
+			+ "'image':'https://oldschool.runescape.wiki/images/Yama.png','items':[{'name':'Soulflame horn','points':0},{'name':'Oathplate legs','points':0}]},"
+			+ "{'id':2,'slot':1,'level':0,'name':'Raids','description':'','type':'Points','needed':50.0,'points':5.0,"
+			+ "'image':'https://elsewhere.example/x.png','items':[{'name':'Twisted bow','points':40.0}]},"
+			+ "{'id':3,'slot':2,'level':1,'name':'Nex','description':'','type':'Unique','needed':1.0,'points':20.0,'image':null,'items':[]}],"
+			+ "'teams':[{'id':20,'name':'Best','place':1,'points':15.0,'tilesDone':2,'levelsDone':1,'names':['someone'],'progress':{}},"
+			+ "{'id':21,'name':'Mine','place':2,'points':10.0,'tilesDone':1,'levelsDone':0,'names':['clannie','me'],'progress':{"
+			+ "'1':{'value':1,'drops':[{'id':22763,'item':'Soulflame horn','players':'Me, Clannie, Third, Someone Else','proof':'https://discord.com/channels/1/2/3'},"
+			+ "{'id':22764,'item':'Soulflame horn','players':'Me','proof':null}]},"
+			+ "'2':{'value':40.0,'drops':[{'item':'Twisted bow','players':'Clannie'}]}}}]}").replace('\'', '"');
+	}
+
+	private void openBingo() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			click(panel, "Bingo");
+			panel.onActivate();
+		});
+		newest();
+	}
+
+	/** Presses the label with this text, or with this first line of its tooltip. */
+	private static boolean click(Container within, String text)
+	{
+		for (Component child : within.getComponents())
+		{
+			if (child instanceof JLabel && text.equals(((JLabel) child).getText())
+				|| child instanceof JComponent && String.valueOf(((JComponent) child).getToolTipText()).startsWith("<html>" + text + "<br>"))
+			{
+				MouseEvent press = new MouseEvent(child, MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
+				for (MouseListener listener : child.getMouseListeners())
+				{
+					listener.mousePressed(press);
+				}
+				return true;
+			}
+			if (child instanceof Container && click((Container) child, text))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Test
+	public void bingoTabShowsTheBoardOfTheOwnTeam() throws Exception
+	{
+		openBingo();
+		assertTrue("the website is off", hasText(panel, "in the settings to see the bingo"));
+
+		website.put("/api/plugin/bingo", board(date(48)));
+		useWebsite();
+		ticks(10);
+		openBingo();
+		assertTrue(hasText(panel, "Ends in 2 days"));
+		assertTrue(hasText(panel, "2nd"));
+		assertTrue(hasText(panel, "10/60"));
+		assertTrue(hasText(panel, "Level 1 of 3"));
+		assertTrue("a level nobody has reached stays secret", hasText(panel, "Level 3: not revealed yet"));
+		assertTrue(hasText(panel, "Yama<br>Completed"));
+		assertTrue(hasText(panel, "Raids<br>In progress"));
+		assertTrue("revealed by the other team", hasText(panel, "Nex<br>Level locked"));
+
+		AsyncBufferedImage icon = mock(AsyncBufferedImage.class);
+		ItemPrice horn = new ItemPrice();
+		horn.setId(5);
+		horn.setName("Soulflame horn");
+		when(items.search("Soulflame horn")).thenReturn(List.of(horn));
+		when(items.getImage(5)).thenReturn(icon);
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "Yama")));
+		assertTrue(hasText(panel, "Any 2 uniques"));
+		assertTrue(hasText(panel, "Completed - 1/1"));
+		assertTrue("who got it", hasText(panel, "Soulflame horn<br>Me, Clannie"));
+		assertFalse(hasText(panel, "#22763"));
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "Soulflame horn")));
+		assertTrue(hasText(panel, "#22763 Me, Clannie, Third"));
+		assertTrue(hasText(panel, "https://discord.com/channels/1/2/3"));
+		assertTrue("without a link", hasText(panel, "#22764 Me"));
+		render("proof");
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "Soulflame horn")));
+		assertFalse("closed again", hasText(panel, "#22763"));
+		assertTrue(hasText(panel, "Oathplate legs<br>Nobody got it yet"));
+		verify(icon, atLeastOnce()).addTo(any(JLabel.class));
+
+		SwingUtilities.invokeAndWait(() -> assertTrue(click(panel, "Raids")));
+		assertTrue(hasText(panel, "In progress - 40/50 Points"));
+		assertTrue("what the item is worth", hasText(panel, "Twisted bow (40)"));
+		render("bingo");
+		assertTrue(requested.contains("https://oldschool.runescape.wiki/images/Yama.png"));
+		assertFalse("only pictures from the wiki", requested.toString().contains("elsewhere"));
+	}
+
+	@Test
+	public void otherTeamsAndBingosCanBeChosen() throws Exception
+	{
+		website.put("/api/plugin/bingo", board(date(-1)));
+		useWebsite();
+		ticks(10);
+		openBingo();
+		assertTrue(hasText(panel, "Ended "));
+		assertTrue("the running or last bingo", requested.contains("https://sanityosrs.com/api/plugin/bingo"));
+		JComboBox<?>[] lists = combos(panel).toArray(new JComboBox<?>[0]);
+		assertEquals("Mine", String.valueOf(lists[1].getSelectedItem()));
+
+		SwingUtilities.invokeAndWait(() -> lists[1].setSelectedIndex(0));
+		assertTrue(hasText(panel, "15/60"));
+		assertTrue(hasText(panel, "Level 2 of 3"));
+		SwingUtilities.invokeAndWait(() -> lists[0].setSelectedIndex(1));
+		newest();
+		assertTrue(requested.contains("https://sanityosrs.com/api/plugin/bingo?event_id=3"));
+
+		website.remove("/api/plugin/bingo");
+		SwingUtilities.invokeAndWait(() -> button(panel, "Refresh").doClick());
+		newest();
+		assertTrue(hasText(panel, "Could not load the bingo"));
+		assertTrue("the last board stays", hasText(panel, "Yama<br>Completed"));
+		assertTrue(button(panel, "Refresh").isEnabled());
+
+		website(false);
+		newest();
+		assertFalse("gone when the website is turned off", hasText(panel, "Yama"));
+	}
+
+	@Test
+	public void ownDropGoesBackToTheSubmissions() throws Exception
+	{
+		openBingo();
+		assertNull(submitButton(panel));
+		loot("Theatre of Blood", SCYTHE);
+		newest();
+		assertNotNull("the drop is on screen", submitButton(panel));
+		assertTrue(hasText(panel, "Submissions (1)"));
+	}
+
+	private void openSubmissions() throws Exception
+	{
+		SwingUtilities.invokeAndWait(panel::onActivate);
+		newest();
+	}
+
+	@Test
+	public void earlierSubmissionsShowTheirStatus() throws Exception
+	{
+		openSubmissions();
+		assertFalse("the website is off", hasText(panel, "Your submissions"));
+
+		useWebsite();
+		ticks(10);
+		openSubmissions();
+		assertTrue(hasText(panel, "Could not load them"));
+
+		website.put("/api/plugin/submissions", "[]");
+		openSubmissions();
+		assertTrue(hasText(panel, "None yet"));
+
+		website.put("/api/plugin/submissions", ("[{'id':9,'type':'drop','name':'Scythe of Vitur','value':900,'status':'confirm','date':'27 Dec 2026','reviewer':null},"
+			+ "{'id':8,'type':'pb','name':'Theatre of Blood','scale':4,'time':'15:32.40','status':'review','date':'26 Dec 2026','reviewer':null},"
+			+ "{'id':7,'type':'drop','name':'Leviathan <Lure>','value':null,'status':'approved','date':'25 Dec 2026','reviewer':'Boss'},"
+			+ "{'id':6,'type':'drop','name':'Shadow of some very long item name (uncharged)','value':1200,'status':'denied','date':'24 Dec 2026','reviewer':'Boss'},"
+			+ "{'id':5,'type':'drop','name':'From the future','value':1,'status':'new','date':'1 Dec 2026'}]").replace('\'', '"'));
+		openSubmissions();
+		assertTrue(hasText(panel, "Scythe of Vitur (900m)</font><br>Press \"Looks good\" in Discord"));
+		assertTrue(hasText(panel, "Theatre of Blood 4-man 15:32.40</font><br>Awaiting approval"));
+		assertTrue(hasText(panel, "Leviathan &lt;Lure&gt;</font><br>Approved"));
+		assertTrue(hasText(panel, "name (uncharged) (1200m)</font><br>Denied"));
+		assertTrue("who to ask about it", hasText(panel, "Number 6, sent 24 Dec 2026<br>Reviewed by Boss"));
+		assertFalse("a status this version does not know", hasText(panel, "From the future"));
+		assertTrue(requested.contains("https://sanityosrs.com/api/plugin/submissions?rsn=Me"));
+		render("history");
+
+		website.remove("/api/plugin/submissions");
+		openSubmissions();
+		assertTrue("kept when the website does not answer", hasText(panel, "Awaiting approval"));
+		website(false);
+		newest();
+		assertFalse("gone when the website is turned off", hasText(panel, "Your submissions"));
+	}
+
+	@Test
+	public void theListIsLoadedAgainAfterSending() throws Exception
+	{
+		when(config.webhookUrl()).thenReturn("https://discord.com/api/webhooks/1/abc");
+		useWebsite();
+		clan = Set.of("Me", "Clannie", "Third");
+		theatre("Me", "Clannie", "Third");
+		finishTheatre();
+		ticks(10);
+		newest();
+		website.put("/api/plugin/submissions", "[{\"id\":9,\"type\":\"drop\",\"name\":\"Scythe\",\"status\":\"confirm\",\"date\":\"\"}]");
+		plugin.onCommandExecuted(new CommandExecuted("submit", new String[0]));
+		newest();
+		newest();
+		ArgumentCaptor<Consumer<String>> done = ArgumentCaptor.forClass(Consumer.class);
+		verify(sender).send(any(), any(), eq("Me"), done.capture());
+		done.getValue().accept(null);
+		assertNull(newest());
+		for (int i = 0; i < 100 && !hasText(panel, "Scythe</font><br>Press"); i++)
+		{
+			Thread.sleep(100);
+			newest();
+		}
+		assertTrue(hasText(panel, "Scythe</font><br>Press"));
+	}
+
+	private void submissions(String... statuses)
+	{
+		StringBuilder list = new StringBuilder();
+		for (int i = 0; i < statuses.length; i++)
+		{
+			// Every second one is a time, and shares its number with the drop before it
+			list.append(i == 0 ? "" : ",").append("{'id':").append(i / 2).append(",'type':'").append(i % 2 == 0 ? "drop" : "pb")
+				.append("','name':'Name").append(i).append("','time':'10:00.00','scale':2,'date':'','reviewer':'Boss','status':'")
+				.append(statuses[i]).append("'}");
+		}
+		website.put("/api/plugin/submissions", ("[" + list + "]").replace('\'', '"'));
+	}
+
+	@Test
+	public void reviewsAreToldOnceInTheChat() throws Exception
+	{
+		submissions("confirm", "review", "approved", "review");
+		useWebsite();
+		ticks(10);
+		newest();
+		ticks(1);
+		said(0, "Reviewed by");
+
+		submissions("review", "approved", "approved", "denied");
+		openSubmissions();
+		said(0, "Reviewed by");
+		ticks(1);
+		said(1, "Approved: Name1 2-man 10:00.00. Reviewed by Boss.");
+		said(1, "Denied: Name3 2-man 10:00.00. Reviewed by Boss.");
+		said(2, "Reviewed by");
+
+		// RuneLite was closed when this one was approved
+		SwingUtilities.invokeAndWait(plugin::shutDown);
+		submissions("approved", "approved", "approved", "denied");
+		SwingUtilities.invokeAndWait(plugin::startUp);
+		ticks(10);
+		newest();
+		newest();
+		ticks(1);
+		said(1, "Approved: Name0. Reviewed by Boss.");
+		said(3, "Reviewed by");
+	}
+
+	private static List<JComboBox<?>> combos(Container within)
+	{
+		List<JComboBox<?>> found = new ArrayList<>();
+		for (Component child : within.getComponents())
+		{
+			if (child instanceof JComboBox)
+			{
+				found.add((JComboBox<?>) child);
+			}
+			else if (child instanceof Container)
+			{
+				found.addAll(combos((Container) child));
+			}
+		}
+		return found;
 	}
 
 	private void rank(int points, int rankId, int diaryPoints, int masterDiaries, String expected) throws Exception

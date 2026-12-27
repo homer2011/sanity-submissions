@@ -74,7 +74,8 @@ class DiscordSender
 				RequestBody.create(JSON, gson.toJson(data(submission, submitter)).getBytes(StandardCharsets.UTF_8)))
 			.build();
 
-		http.newCall(new Request.Builder().url(webhook).post(body).build()).enqueue(new Callback()
+		Request request = new Request.Builder().url(webhook).header("User-Agent", SanitySubmissionsPlugin.USER_AGENT).post(body).build();
+		http.newCall(request).enqueue(new Callback()
 		{
 			@Override
 			public void onFailure(Call call, IOException e)

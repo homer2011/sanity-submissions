@@ -47,4 +47,7 @@ tasks.register('run', JavaExec) {
 	args "--developer-mode", "--debug"
 }
 
-apply from: 'tester/release.gradle'
+// Only on the author's computer: makes the zips for testers
+if (file('tester/release.gradle').exists()) {
+	apply from: 'tester/release.gradle'
+}

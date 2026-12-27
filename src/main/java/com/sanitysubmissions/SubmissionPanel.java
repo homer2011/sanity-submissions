@@ -32,6 +32,8 @@ import javax.swing.event.DocumentListener;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.ui.components.materialtabs.MaterialTab;
+import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 
 /** The side panel: one card per drop or time, newest first. Only used on the Swing thread. */
 class SubmissionPanel extends PluginPanel
@@ -49,10 +51,17 @@ class SubmissionPanel extends PluginPanel
 	private final BiConsumer<String, Consumer<Boolean>> memberCheck;
 	private final DropCatalog catalog;
 	private final SanitySubmissionsConfig config;
+	private final HistoryPanel history;
+	private final BingoPanel bingo;
+	private final MaterialTab submissionsTab;
+	private final MaterialTab bingoTab;
+	private final MaterialTabGroup tabs;
 
-	SubmissionPanel(DropCatalog catalog, SanitySubmissionsConfig config, Consumer<Submission> onSubmit,
-		Consumer<Submission> onRetake, BiConsumer<String, Consumer<Boolean>> memberCheck)
+	SubmissionPanel(HistoryPanel history, BingoPanel bingo, DropCatalog catalog, SanitySubmissionsConfig config,
+		Consumer<Submission> onSubmit, Consumer<Submission> onRetake, BiConsumer<String, Consumer<Boolean>> memberCheck)
 	{
+		this.history = history;
+		this.bingo = bingo;
 		this.catalog = catalog;
 		this.config = config;
 		this.memberCheck = memberCheck;
@@ -71,17 +80,68 @@ class SubmissionPanel extends PluginPanel
 		status.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		rankProgress.setFont(FontManager.getRunescapeSmallFont());
 		rankProgress.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		JPanel header = new JPanel(new BorderLayout(0, 4));
-		header.setOpaque(false);
-		header.add(title, BorderLayout.NORTH);
-		header.add(rankProgress, BorderLayout.CENTER);
-		header.add(status, BorderLayout.SOUTH);
+		JPanel news = new JPanel(new BorderLayout(0, 4));
+		news.setOpaque(false);
+		news.add(rankProgress, BorderLayout.NORTH);
+		news.add(status, BorderLayout.SOUTH);
 
 		list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
 		list.setOpaque(false);
+		JPanel waiting = new JPanel(new BorderLayout(0, 8));
+		waiting.setOpaque(false);
+		waiting.add(news, BorderLayout.NORTH);
+		waiting.add(list, BorderLayout.CENTER);
+		JPanel submissions = new JPanel(new BorderLayout(0, 8));
+		submissions.setOpaque(false);
+		submissions.add(waiting, BorderLayout.NORTH);
+		submissions.add(history, BorderLayout.CENTER);
+
+		JPanel shown = new JPanel(new BorderLayout());
+		shown.setOpaque(false);
+		tabs = new MaterialTabGroup(shown);
+		submissionsTab = new MaterialTab("", tabs, submissions);
+		submissionsTab.setOnSelectEvent(() ->
+		{
+			history.load();
+			return true;
+		});
+		bingoTab = new MaterialTab("Bingo", tabs, bingo);
+		bingoTab.setOnSelectEvent(() ->
+		{
+			bingo.load();
+			return true;
+		});
+		tabs.addTab(submissionsTab);
+		tabs.addTab(bingoTab);
+		tabs.select(submissionsTab);
+
+		JPanel header = new JPanel(new BorderLayout(0, 4));
+		header.setOpaque(false);
+		header.add(title, BorderLayout.NORTH);
+		header.add(tabs, BorderLayout.CENTER);
 		add(header, BorderLayout.NORTH);
-		add(list, BorderLayout.CENTER);
+		add(shown, BorderLayout.CENTER);
 		showStatus();
+	}
+
+	/** The side panel was opened. */
+	@Override
+	public void onActivate()
+	{
+		if (bingoTab.isSelected())
+		{
+			bingo.load();
+		}
+		else
+		{
+			history.load();
+		}
+	}
+
+	/** Goes back to the submissions when the bingo is open. */
+	void showSubmissions()
+	{
+		tabs.select(submissionsTab);
 	}
 
 	void add(Submission submission)
@@ -151,6 +211,8 @@ class SubmissionPanel extends PluginPanel
 
 	private void showStatus()
 	{
+		// The number is for when the bingo is open
+		submissionsTab.setText("Submissions" + (pending.isEmpty() ? "" : " (" + pending.size() + ")"));
 		status.setText(pending.isEmpty()
 			? wrap("Nothing to submit yet. Drops and raid times show up here.")
 			: pending.size() + " waiting");
@@ -162,12 +224,19 @@ class SubmissionPanel extends PluginPanel
 		repaint();
 	}
 
-	private static String wrap(String text)
+	static String wrap(String text)
 	{
 		return "<html><body style='width:142px'>" + escape(text) + "</body></html>";
 	}
 
-	private static String escape(String text)
+	/** Swing reads a text that starts with an HTML tag as HTML, also when it is a name from the website. */
+	static <T extends JComponent> T plain(T component)
+	{
+		component.putClientProperty("html.disable", true);
+		return component;
+	}
+
+	static String escape(String text)
 	{
 		return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
@@ -315,8 +384,9 @@ class SubmissionPanel extends PluginPanel
 
 		private void addTeammate(Teammate teammate)
 		{
-			JCheckBox box = new JCheckBox(teammate.getName() + (teammate.isClan() ? "" : " (not in clan)"),
-				teammate.isIncluded());
+			JCheckBox box = plain(new JCheckBox());
+			box.setText(teammate.getName() + (teammate.isClan() ? "" : " (not in clan)"));
+			box.setSelected(teammate.isIncluded());
 			box.setOpaque(false);
 			if (!teammate.isClan())
 			{
@@ -442,7 +512,8 @@ class SubmissionPanel extends PluginPanel
 
 		private JLabel small(String text)
 		{
-			JLabel label = new JLabel(text);
+			JLabel label = plain(new JLabel());
+			label.setText(text);
 			label.setFont(FontManager.getRunescapeSmallFont());
 			label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 			return label;

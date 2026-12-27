@@ -90,8 +90,9 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "updateList",
 		name = "Use the clan website",
-		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in. During a bingo, items on the bingo list are offered whatever they are worth.",
-		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in. Your player name is sent to it to show whether your submissions were approved, also in the chat. During a bingo, items on the bingo list are offered whatever they are worth. The bingo tab shows the board, with pictures from the OSRS wiki.",
+		warning = "This feature submits your IP address and player name to sanityosrs.com, and your IP address to the OSRS Wiki.\n"
+			+ "These are 3rd-party servers not controlled or verified by RuneLite developers.",
 		section = drops,
 		position = 4
 	)
@@ -103,7 +104,7 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "bingoCodeword",
 		name = "Bingo codeword",
-		description = "Shows this word and the time on the screen, so they are in every screenshot. Empty hides it.",
+		description = "Shows this word and the time on the screen, so they are in every screenshot, and ticks Bingo drop for you. Empty it after the bingo.",
 		section = drops,
 		position = 5
 	)

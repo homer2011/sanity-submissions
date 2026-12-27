@@ -5,8 +5,8 @@ A RuneLite plugin for the Sanity clan. It notices drops and raid times, works ou
 ## Using it
 
 1. Paste the clan's webhook link into the plugin settings.
-2. **Drops:** when you get a drop on the clan's list, or one worth at least 2.5m, the side panel opens with the item, value and team filled in. Check it and press Submit. You can change the 2.5m in the settings. GE prices are rounded up to whole millions. Tick "Bingo drop" if it counts for the clan bingo.
-   With "Use the clan website" on, items on the bingo list are offered whatever they are worth while a bingo is running. Those under your minimum value are ticked as bingo already.
+2. **Drops:** when you get a drop on the clan's list, or one worth at least 2.5m, the side panel opens with the item, value and team filled in. Check it and press Submit. You can change the 2.5m in the settings. GE prices are rounded up to whole millions.
+   "Bingo drop" is ticked for you while a bingo is running, or when you filled in a bingo codeword, unless the item is not on the bingo list. Untick it if the drop is not for the bingo. With "Use the clan website" on, items on the bingo list are offered whatever they are worth while a bingo is running.
 3. **Times:** after a raid with only clan members, a chat line shows the time and team. Type `::submit` to send it, or use the side panel.
 4. In Discord, press the green button under the bot's message to finish.
 
@@ -14,9 +14,22 @@ If a clanmate on your raid team gets the drop, it is added to your side panel to
 
 Submissions are kept until you send or dismiss them, up to the last 10. They are gone when RuneLite closes.
 
-**Bingo codeword:** fill it in in the settings, and it is shown on the screen with the time in UTC, so it is in every screenshot. Hold Alt to move it.
+**Your submissions:** with "Use the clan website" on, the last 20 drops and times you submitted are listed under the ones that are waiting, also those from Discord commands. The dot shows the status:
+
+- Blue: you still have to press "Looks good" under the bot's message in Discord.
+- Yellow: awaiting approval.
+- Green: approved.
+- Red: denied.
+
+Hover over one to see its number, date and who reviewed it. The list is updated every minute while it is open or something in it is not reviewed yet.
+
+A chat line tells when one is approved or denied. If that happened while RuneLite was closed, it is told when you log in again.
+
+**Bingo codeword:** fill it in in the settings, and it is shown on the screen with the time in UTC, so it is in every screenshot. Hold Alt to move it. Empty it after the bingo, because it also ticks "Bingo drop".
 
 With "Use the clan website" on, the side panel also shows your points and what the next rank takes, and a chat line at login tells about a bingo that is running or starts within a week.
+
+**Bingo tab:** with "Use the clan website" on, the second tab of the side panel shows the board of the bingo that is running or was last, with your own team first. Finished tiles are green and started ones are yellow. Click a tile to see its items and how many your team has. Hover over an item to see who got it, or click it to list each drop with its number, players and a link to the proof, which opens in your browser. You can choose other teams and older bingos. On a Levels bingo, levels that nobody has reached stay hidden.
 
 ## Who counts as on the team
 
@@ -30,53 +43,10 @@ You can tick, untick and add players before sending. If the picture is not clear
 
 ## What is sent
 
-Nothing is sent until you submit. A submission contains your name, the drop or time, the names of the ticked players and a screenshot of the game window. The screenshot includes your chat box, so look at the preview first.
+Nothing is sent until you submit. A submission contains your name, the drop or time, the names of the ticked players and a screenshot of the game window. The screenshot includes your chat box, so look at the preview first. It goes to the Discord webhook you pasted in, and Discord sees your IP address.
 
-"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. It sends nothing about you, but the website sees your IP address.
+"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. The bingo tab gets the board from there while it is open, and the tile pictures from the OSRS wiki. To list your earlier submissions it sends your player name to sanityosrs.com, and nothing else about you. Those websites also see your IP address.
 
-## For reviewers
+## Credits
 
-All network traffic is in two files:
-
-- `DiscordSender`: one POST to the webhook the user pasted in, and only when they submit. Other hosts than Discord are refused.
-- `ClanWebsite`: five GET requests to sanityosrs.com. Off by default, with the IP address warning on the setting.
-
-The rest, in the order it is easiest to read:
-
-| File | What it does |
-| --- | --- |
-| `SanitySubmissionsPlugin` | Listens for loot, chat and ticks, and decides what to offer |
-| `PartyTracker` | Works out who was on the team |
-| `CompletionParser`, `LootMessage` | Read the game's chat messages |
-| `SubmissionPanel` | The side panel |
-| `CodewordOverlay` | The bingo codeword on the screen |
-| `Submission`, `Teammate`, `Completion`, `Screenshot`, `Raid`, `Names`, `DropCatalog` | Small data classes and helpers |
-
-It adds no dependencies, uses no reflection, writes no files and sends no input to the game. `src/test` and `tester` are not part of the published plugin.
-
-## Development
-
-`./gradlew run` starts RuneLite with the plugin loaded. `./gradlew test` runs the tests.
-
-### Trying it without raiding
-
-The client started by `./gradlew run` has extra chat commands that fake drops and times. They are test code and not part of the published plugin. Log in on a normal world, then type:
-
-| Command | What happens |
-| --- | --- |
-| `::simdrop` | You get a Scythe of vitur in ToB. Add an item name for another drop: `::simdrop Twisted bow` |
-| `::simmate` | A clanmate gets an Avernic defender hilt. An item name works here too |
-| `::simpet` | You get a Lil' zik. A pet name works here too |
-| `::simtime tob` | You finish a raid with a new best time. Also `toa`, `cox` and `tfa` |
-| `::simteam Name one, Name two` | Sets who is on your test team. Without names it goes back to the standard team |
-
-The standard team is you and the first other member on the clan list, plus "Test Rando" from outside the clan for drops. Nothing is sent until you press Submit or type `::submit`, so set a webhook for a private test channel first.
-
-### Letting others test before it is on the Plugin Hub
-
-For each new version, raise `version` in `runelite-plugin.properties` and run `./gradlew release`. It runs the tests and makes two numbered zips:
-
-- `build/sanity-submissions-tester v1.8.zip` for Windows users with RuneLite installed. It has the plugin without the `::sim` commands, a `start.bat` and instructions.
-- `../sanity-submissions v1.8.zip`, a copy of this folder without the build output.
-
-The side panel shows the version. Make a new version after a RuneLite update too.
+The look of the bingo board is based on the [Nylocas plugin](https://github.com/nikoleinonen/nylocas-runelite-plugin) by nikoleinonen (BSD-2-Clause).

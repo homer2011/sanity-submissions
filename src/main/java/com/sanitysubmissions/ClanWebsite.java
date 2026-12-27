@@ -2,41 +2,45 @@ package com.sanitysubmissions;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
-import com.google.gson.annotations.SerializedName;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZonedDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
+import javax.imageio.ImageIO;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.util.QuantityFormatter;
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /**
- * Downloads the clan's pinned values, members, ranks and bingo from its website. Only when the user
- * turned that on, and nothing about the user is sent.
+ * Downloads the clan's pinned values, members, ranks and bingo from its website, and what the user
+ * submitted before. Only when the user turned that on. Their name is all that is sent about them.
  */
 @Slf4j
 @Singleton
 class ClanWebsite
 {
 	private static final String API = "https://sanityosrs.com/api/";
+	private static final String WIKI_IMAGES = "https://oldschool.runescape.wiki/images/";
 	private static final Duration UPDATE_INTERVAL = Duration.ofMinutes(10);
 
 	private static final Duration BINGO_NEWS = Duration.ofDays(7);
@@ -57,33 +61,6 @@ class ClanWebsite
 	private static class BingoItem
 	{
 		private String name;
-	}
-
-	private static class BingoEvent
-	{
-		private String name;
-		@SerializedName("start_date")
-		private String start;
-		@SerializedName("end_date")
-		private String end;
-
-		private boolean isRunning(Instant now)
-		{
-			return !now.isBefore(parse(start)) && now.isBefore(parse(end));
-		}
-
-		/** A missing or unreadable date counts as never. */
-		private static Instant parse(String date)
-		{
-			try
-			{
-				return ZonedDateTime.parse(date == null ? "" : date, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-			}
-			catch (DateTimeParseException e)
-			{
-				return Instant.MAX;
-			}
-		}
 	}
 
 	private static class Rank
@@ -112,7 +89,7 @@ class ClanWebsite
 	private volatile Map<String, Member> members = Map.of();
 	private volatile Rank[] ranks = {};
 	private volatile Set<String> bingoItems = Set.of();
-	private volatile BingoEvent[] bingoEvents = {};
+	private volatile BingoBoard.Event[] bingoEvents = {};
 
 	/** Forgets what was downloaded, and gets it again if that is still turned on. */
 	void reload(DropCatalog catalog)
@@ -120,7 +97,7 @@ class ClanWebsite
 		members = Map.of();
 		ranks = new Rank[0];
 		bingoItems = Set.of();
-		bingoEvents = new BingoEvent[0];
+		bingoEvents = new BingoBoard.Event[0];
 		lastUpdate = Instant.EPOCH;
 		update(catalog);
 	}
@@ -150,8 +127,9 @@ class ClanWebsite
 		download("bingo/drop_names", BingoItem[].class, items -> bingoItems = Arrays.stream(items)
 			.filter(item -> item.name != null)
 			.map(item -> DropCatalog.key(item.name))
+			.filter(key -> !key.isEmpty())
 			.collect(Collectors.toSet()));
-		download("bingo/events", BingoEvent[].class, events -> bingoEvents = events);
+		download("bingo/events", BingoBoard.Event[].class, events -> bingoEvents = events);
 	}
 
 	/** Whether it is a main or alt name registered with the clan. The in-game clan list does not have every alt. */
@@ -160,12 +138,27 @@ class ClanWebsite
 		return members.containsKey(Names.key(name));
 	}
 
+	boolean isBingoRunning()
+	{
+		Instant now = Instant.now();
+		return Arrays.stream(bingoEvents).anyMatch(event -> event.isRunning(now));
+	}
+
 	/** Whether the item is on the bingo list and a bingo is running right now. */
 	boolean countsForBingo(String itemName)
 	{
-		Instant now = Instant.now();
-		return bingoItems.contains(DropCatalog.key(itemName))
-			&& Arrays.stream(bingoEvents).anyMatch(event -> event.isRunning(now));
+		return bingoItems.contains(DropCatalog.key(itemName)) && isBingoRunning();
+	}
+
+	/**
+	 * False when the bingo list is known and has nothing like it. "Avernic defender hilt" can be on it
+	 * as "Avernic Defender", and "Virtus mask" once for each boss. The bot then asks which one it is.
+	 */
+	boolean canBeBingoItem(String itemName)
+	{
+		String key = DropCatalog.key(itemName);
+		return bingoItems.isEmpty()
+			|| bingoItems.stream().anyMatch(listed -> listed.startsWith(key) || key.startsWith(listed));
 	}
 
 	/** A line about the bingo that is running or starts within a week, or null. */
@@ -173,12 +166,12 @@ class ClanWebsite
 	String bingoNews()
 	{
 		Instant now = Instant.now();
-		for (BingoEvent event : bingoEvents)
+		for (BingoBoard.Event event : bingoEvents)
 		{
-			Instant start = BingoEvent.parse(event.start);
+			Instant start = BingoBoard.Event.parse(event.start);
 			if (event.isRunning(now))
 			{
-				return event.name + " is running and ends in " + timeUntil(BingoEvent.parse(event.end), now) + ".";
+				return event.name + " is running and ends in " + timeUntil(BingoBoard.Event.parse(event.end), now) + ".";
 			}
 			if (now.isBefore(start) && start.isBefore(now.plus(BINGO_NEWS)))
 			{
@@ -186,6 +179,50 @@ class ClanWebsite
 			}
 		}
 		return null;
+	}
+
+	/** When a bingo starts or ends, for above its board. */
+	static String describe(BingoBoard.Event event)
+	{
+		Instant now = Instant.now();
+		Instant start = BingoBoard.Event.parse(event.start);
+		Instant end = BingoBoard.Event.parse(event.end);
+		if (start.equals(Instant.MAX) || end.equals(Instant.MAX))
+		{
+			return "No dates set yet";
+		}
+		return now.isBefore(start) ? "Starts in " + timeUntil(start, now)
+			: now.isBefore(end) ? "Ends in " + timeUntil(end, now)
+			: "Ended " + DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC).format(end);
+	}
+
+	/** The board of a bingo, or of the running or last one without an id. The answer is null when that failed. */
+	void bingo(@Nullable Integer eventId, Consumer<BingoBoard> done)
+	{
+		request(API + "plugin/bingo" + (eventId == null ? "" : "?event_id=" + eventId),
+			body -> gson.fromJson(body.charStream(), BingoBoard.class), done);
+	}
+
+	/** What this player submitted before, newest first. The answer is null when that failed. */
+	void submissions(String name, Consumer<PastSubmission[]> done)
+	{
+		request(HttpUrl.get(API + "plugin/submissions").newBuilder().addQueryParameter("rsn", name).build().toString(),
+			body -> gson.fromJson(body.charStream(), PastSubmission[].class), done);
+	}
+
+	/** The picture on a bingo tile, or null. They are links to the OSRS wiki, and other hosts are refused. */
+	void picture(String url, Consumer<BufferedImage> done)
+	{
+		if (url.startsWith(WIKI_IMAGES))
+		{
+			request(url, body ->
+			{
+				synchronized (ImageIO.class)
+				{
+					return ImageIO.read(body.byteStream());
+				}
+			}, done);
+		}
 	}
 
 	private static String timeUntil(Instant then, Instant now)
@@ -228,29 +265,52 @@ class ClanWebsite
 
 	private <T> void download(String path, Class<T> type, Consumer<T> done)
 	{
-		http.newCall(new Request.Builder().url(API + path).build()).enqueue(new Callback()
+		request(API + path, body -> gson.fromJson(body.charStream(), type), answer ->
+		{
+			if (answer != null)
+			{
+				done.accept(answer);
+			}
+		});
+	}
+
+	private interface Reader<T>
+	{
+		T read(ResponseBody body) throws IOException;
+	}
+
+	/** Gives null when there is no usable answer, and nothing at all when the website was turned off meanwhile. */
+	private <T> void request(String url, Reader<T> reader, Consumer<T> done)
+	{
+		http.newCall(new Request.Builder().url(url).header("User-Agent", SanitySubmissionsPlugin.USER_AGENT).build()).enqueue(new Callback()
 		{
 			@Override
 			public void onFailure(Call call, IOException e)
 			{
-				log.debug("Could not reach {}", path, e);
+				log.debug("Could not reach {}", url, e);
+				finish(null);
 			}
 
 			@Override
-			public void onResponse(Call call, Response response) throws IOException
+			public void onResponse(Call call, Response response)
 			{
+				T answer = null;
 				try (Response r = response)
 				{
-					T answer = r.isSuccessful() && r.body() != null ? gson.fromJson(r.body().charStream(), type) : null;
-					// It may have been turned off while waiting
-					if (answer != null && config.updateList())
-					{
-						done.accept(answer);
-					}
+					answer = r.isSuccessful() && r.body() != null ? reader.read(r.body()) : null;
 				}
-				catch (JsonParseException e)
+				catch (IOException | JsonParseException e)
 				{
-					log.debug("The answer from {} was not readable", path, e);
+					log.debug("The answer from {} was not readable", url, e);
+				}
+				finish(answer);
+			}
+
+			private void finish(@Nullable T answer)
+			{
+				if (config.updateList())
+				{
+					done.accept(answer);
 				}
 			}
 		});
