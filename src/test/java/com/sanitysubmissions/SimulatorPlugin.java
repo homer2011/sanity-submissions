@@ -172,7 +172,7 @@ public class SimulatorPlugin extends Plugin
 		teams.tileCount = 25;
 		teams.teams = List.of(own, rivals);
 		bingoTiles = bingoTiles % teams.tileCount + 1;
-		say("You are on Test Team. Your team has a flag and the rivals a partyhat, in the clan chat and the clan's member list. Stop with ::simbingo off");
+		say("You are on Test Team. Your team has a flag and the rivals a partyhat, in the clan chat, in the clan's member list and above heads. Stop with ::simbingo off");
 		plugin.onTeams(teams);
 		plugin.onTileDone(teams, rivals, bingoTile("Zulrah"), bingoTiles, 0);
 		plugin.onTileDone(teams, own, bingoTile("Chambers of Xeric"), bingoTiles, bingoTiles % 3 == 0 ? bingoTiles / 3 : 0);

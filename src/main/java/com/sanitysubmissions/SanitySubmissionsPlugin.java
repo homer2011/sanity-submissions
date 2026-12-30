@@ -144,6 +144,8 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	@Inject
 	private CodewordOverlay codewordOverlay;
 	@Inject
+	private HeadIconOverlay headIconOverlay;
+	@Inject
 	private Provider<BingoPanel> bingoPanels;
 	@Inject
 	private KillCounts killCounts;
@@ -215,6 +217,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 			.build();
 		clientToolbar.addNavigation(navButton);
 		overlayManager.add(codewordOverlay);
+		overlayManager.add(headIconOverlay);
 		website.reload(catalog);
 	}
 
@@ -223,6 +226,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	{
 		clientToolbar.removeNavigation(navButton);
 		overlayManager.remove(codewordOverlay);
+		overlayManager.remove(headIconOverlay);
 		bingoPanel.stop();
 		history.stop();
 		clientThread.invoke(() ->
@@ -278,7 +282,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 		{
 			return;
 		}
-		if (event.getKey().equals("teamIcons") || event.getKey().equals("updateList"))
+		if (event.getKey().equals("teamIcons") || event.getKey().equals("headIcons") || event.getKey().equals("updateList"))
 		{
 			clientThread.invoke(() -> bingoTracker.reset(this));
 		}
@@ -380,7 +384,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 		});
 
 		website.updateOldBingo();
-		if (config.tilePopUp() || config.tileMessages() || config.teamIcons())
+		if (config.tilePopUp() || config.tileMessages() || config.teamIcons() || config.headIcons())
 		{
 			bingoTracker.update(this);
 		}
@@ -488,7 +492,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	@Override
 	public void onTeams(@Nullable BingoTeams teams)
 	{
-		teamIcons.show(config.teamIcons() ? teams : null);
+		teamIcons.show(config.teamIcons() || config.headIcons() ? teams : null, config.teamIcons());
 	}
 
 	@Override

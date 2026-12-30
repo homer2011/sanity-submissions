@@ -36,6 +36,7 @@ With "Use the clan website" on, the side panel also shows your points and what t
 - A pop-up like the collection log's shows when your team finishes a tile or a level.
 - A chat line tells when any team finishes a tile.
 - In the clan chat and the clan's member list, everyone on a team has the team's icon next to their rank, from an hour before the start until the end. The icon is chosen on the website. A team without one gets a flag in the color it has there.
+- The same icon is drawn above the heads of players on a team, just above the name and rank of RuneLite's Player Indicators plugin.
 
 Each has its own setting. It can take up to a minute and a half before a tile that staff approved is told.
 

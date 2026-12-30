@@ -165,6 +165,18 @@ public interface SanitySubmissionsConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "headIcons",
+		name = "Icons above heads",
+		description = "Show the icon of someone's team above their head in the game, from an hour before a bingo until it ends. Needs \"Use the clan website\".",
+		section = bingo,
+		position = 4
+	)
+	default boolean headIcons()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "teamTimes",
 		name = "Team times",
 		description = "Offer every raid time where the whole team is in the clan, as it may be a teammate's PB",

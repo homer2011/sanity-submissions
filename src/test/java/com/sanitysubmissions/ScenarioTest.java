@@ -44,10 +44,13 @@ import javax.swing.plaf.basic.BasicHTML;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.HeadIcon;
 import net.runelite.api.IndexedSprite;
 import net.runelite.api.IterableHashTable;
 import net.runelite.api.MessageNode;
+import net.runelite.api.Point;
 import net.runelite.api.ScriptID;
+import net.runelite.api.SkullIcon;
 import net.runelite.api.SpritePixels;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.ui.FontManager;
@@ -58,6 +61,7 @@ import net.runelite.api.ItemComposition;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.clan.ClanMember;
 import net.runelite.api.clan.ClanSettings;
 import net.runelite.api.events.ChatMessage;
@@ -1449,6 +1453,7 @@ public class ScenarioTest
 		verify(client, never()).runScript(any(), any(), any(), any());
 
 		when(config.teamIcons()).thenReturn(false);
+		when(config.headIcons()).thenReturn(false);
 		requested.clear();
 		minuteLater();
 		assertFalse("nothing to ask for", requested.stream().anyMatch(url -> url.contains("bingo/teams")));
@@ -1646,6 +1651,117 @@ public class ScenarioTest
 
 		website(false);
 		assertEquals("Some one", texts[0]);
+	}
+
+	private static final int HEAD_X = 100;
+	private static final int HEAD_Y = 200;
+
+	/** Someone 200 high, where every 10 the game counts upwards is a pixel. */
+	private static Player standing(String name, WorldView world)
+	{
+		Player player = player(name, null);
+		LocalPoint place = new LocalPoint(64, 64, 0);
+		when(player.getLocalLocation()).thenReturn(place);
+		when(world.contains(place)).thenReturn(true);
+		when(player.getLogicalHeight()).thenReturn(200);
+		when(player.getSkullIcon()).thenReturn(SkullIcon.NONE);
+		when(player.getCanvasTextLocation(any(), eq(""), anyInt()))
+			.thenAnswer(i -> new Point(HEAD_X, HEAD_Y - (i.<Integer>getArgument(2) - 200) / 10));
+		return player;
+	}
+
+	/** Where the game is drawn on, as {left, top, right, bottom}, or null for nowhere. */
+	private int[] aboveHeads()
+	{
+		BufferedImage screen = new BufferedImage(HEAD_X * 2, HEAD_Y * 2, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = screen.createGraphics();
+		injector.getInstance(HeadIconOverlay.class).render(graphics);
+		graphics.dispose();
+		int[] area = null;
+		for (int y = 0; y < screen.getHeight(); y++)
+		{
+			for (int x = 0; x < screen.getWidth(); x++)
+			{
+				if (screen.getRGB(x, y) >>> 24 != 0)
+				{
+					area = area == null ? new int[]{x, y, x, y}
+						: new int[]{Math.min(area[0], x), Math.min(area[1], y), Math.max(area[2], x), Math.max(area[3], y)};
+				}
+			}
+		}
+		return area;
+	}
+
+	@SuppressWarnings("unchecked")
+	private void boats(WorldView... boats)
+	{
+		IndexedObjectSet<WorldView> set = mock(IndexedObjectSet.class);
+		when(set.iterator()).thenAnswer(i -> List.of(boats).iterator());
+		Mockito.<IndexedObjectSet<? extends WorldView>>when(world.worldViews()).thenReturn(set);
+	}
+
+	private void setting(String key)
+	{
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup("sanitysubmissions");
+		changed.setKey(key);
+		plugin.onConfigChanged(changed);
+	}
+
+	@Test
+	public void teamIconsAboveHeads() throws Exception
+	{
+		boats();
+		Player mate = standing("Clannie", world);
+		players(mate, standing("Rando", world), standing(null, world));
+		assertNull("no bingo", aboveHeads());
+
+		teams(1, 0, 1, 0);
+		bingo(-1, 1);
+		login();
+		int[] flag = aboveHeads();
+		assertEquals("as wide as one flag, so the others have none", 11, flag[2] - flag[0] + 1);
+		assertEquals("in the middle", HEAD_X, (flag[0] + flag[2]) / 2);
+		int nameTop = HEAD_Y - 4 - new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics().getFontMetrics().getHeight();
+		assertTrue("above the name of Player Indicators", flag[3] < nameTop);
+
+		when(mate.getOverheadIcon()).thenReturn(HeadIcon.MELEE);
+		int prayer = aboveHeads()[3];
+		assertTrue("above the prayer", prayer < HEAD_Y - 1 - 25);
+		when(mate.getSkullIcon()).thenReturn(SkullIcon.SKULL);
+		assertEquals("above the skull and the prayer", prayer - 25, aboveHeads()[3]);
+
+		when(config.headIcons()).thenReturn(false);
+		setting("headIcons");
+		minuteLater();
+		assertNull("turned off", aboveHeads());
+		assertEquals("the chat has its own setting", 9 + 1 + 11, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
+
+		when(config.headIcons()).thenReturn(true);
+		when(config.teamIcons()).thenReturn(false);
+		setting("teamIcons");
+		minuteLater();
+		assertNotNull(aboveHeads());
+		assertArrayEquals(new Object[]{"Clannie", 3100, 9, 9}, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100));
+
+		// On a boat, and then too far away to be drawn
+		WorldView boat = mock(WorldView.class);
+		Player sailor = standing("Me", boat);
+		IndexedObjectSet<? extends Player> crew = world.players();
+		players(sailor);
+		IndexedObjectSet<? extends Player> aboard = world.players();
+		Mockito.<IndexedObjectSet<? extends Player>>when(boat.players()).thenReturn(aboard);
+		Mockito.<IndexedObjectSet<? extends Player>>when(world.players()).thenReturn(crew);
+		when(world.contains(any(LocalPoint.class))).thenReturn(false);
+		assertNull(aboveHeads());
+		boats(boat);
+		assertNotNull(aboveHeads());
+		when(sailor.getCanvasTextLocation(any(), eq(""), anyInt())).thenReturn(null);
+		assertNull(aboveHeads());
+
+		website(false);
+		plugin.shutDown();
+		assertNull(aboveHeads());
 	}
 
 	private static List<JComboBox<?>> combos(Container within)

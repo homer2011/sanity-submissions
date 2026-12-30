@@ -29,8 +29,8 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.util.ImageUtil;
 
 /**
- * Puts the icon of someone's bingo team next to their rank, in clan chat and in the clan's member
- * list. In the chat it shares the place the game has for the rank icon, so the text lines up as
+ * Knows the icon of everyone's bingo team, and puts it next to their rank in clan chat and in the
+ * clan's member list. {@link HeadIconOverlay} draws it above their head. In the chat it shares the place the game has for the rank icon, so the text lines up as
  * usual. Based on the Valiance plugin, see valiance-license.txt. Only used on the client thread.
  */
 @Singleton
@@ -74,6 +74,7 @@ class TeamIcons
 	/** Rank and team icon drawn next to each other, by the two together. */
 	private final Map<String, Integer> pairs = new HashMap<>();
 	private final Map<Integer, BufferedImage> pairImages = new HashMap<>();
+	private boolean nextToNames;
 
 	@Inject
 	TeamIcons(Client client, ClientThread clientThread, ChatIconManager chatIcons, SpriteManager sprites)
@@ -84,8 +85,8 @@ class TeamIcons
 		this.sprites = sprites;
 	}
 
-	/** Null or no teams takes the icons away. */
-	void show(@Nullable BingoTeams bingo)
+	/** Null or no teams takes the icons away. Without next to names they are only known, for above the heads. */
+	void show(@Nullable BingoTeams bingo, boolean nextToNames)
 	{
 		Map<String, Icon> players = new HashMap<>();
 		if (bingo != null)
@@ -102,12 +103,27 @@ class TeamIcons
 				team.names.forEach(name -> players.put(Names.key(name), icon));
 			}
 		}
-		if (!players.equals(byPlayer))
+		players.remove("");
+		if (!players.equals(byPlayer) || nextToNames != this.nextToNames)
 		{
+			this.nextToNames = nextToNames;
 			byPlayer.clear();
 			byPlayer.putAll(players);
 			redraw();
 		}
+	}
+
+	boolean isShowing()
+	{
+		return !byPlayer.isEmpty();
+	}
+
+	/** Null for someone without a team. */
+	@Nullable
+	BufferedImage of(@Nullable String player)
+	{
+		Icon icon = byPlayer.get(Names.key(player));
+		return icon == null ? null : icon.getImage();
 	}
 
 	private void redraw()
@@ -134,7 +150,7 @@ class TeamIcons
 
 	void shutDown()
 	{
-		show(null);
+		show(null, false);
 		forgetPairs();
 	}
 
@@ -222,7 +238,7 @@ class TeamIcons
 	/** Empty for someone without a team. */
 	private String tag(String name)
 	{
-		Icon icon = byPlayer.get(Names.key(name));
+		Icon icon = nextToNames ? byPlayer.get(Names.key(name)) : null;
 		int index = icon == null ? -1 : chatIcons.chatIconIndex(icon.getChatIcon());
 		IndexedSprite[] loaded = client.getModIcons();
 		if (index < 0 || loaded == null || index >= loaded.length || loaded[index] == null)
