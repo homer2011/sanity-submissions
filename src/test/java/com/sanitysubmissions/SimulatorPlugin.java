@@ -37,12 +37,17 @@ import net.runelite.http.api.loottracker.LootRecordType;
  */
 @PluginDescriptor(
 	name = "Sanity Simulator",
-	description = "Fakes drops and raid times for Sanity Submissions: ::simdrop, ::simmate, ::simpet, ::simtime, ::simteam",
+	description = "Fakes drops and raid times for Sanity Submissions: ::simdrop, ::simmate, ::simpet, ::simtime, ::simteam, ::simbingo",
 	developerPlugin = true
 )
 public class SimulatorPlugin extends Plugin
 {
 	static final String OUTSIDER = "Test Rando";
+	/** A purple partyhat, as the website makes it. */
+	static final String PARTYHAT = "iVBORw0KGgoAAAANSUhEUgAAAA8AAAALCAYAAACgR9dcAAAAt0lEQVR4AZSOMQ7CMAxFnczcADFzBMTORTgEB+EEXIQRCbGxdq66"
+		+ "dqrUrWmeW0epVCltlB/7x35xvMTlnAsxpL3Vexrr8yBEaGLJv45f7dfJQMhAcmT+3f2wCgCqiUeCmRZ92nhkIIUcxCcYQzMRASFy"
+		+ "lIP//sOVLGBuABB5ST6E4E7V9MYWiKnP9iFwE1UaMdcB51TDLliJ7FCYL/D12+GSlZapTbUvU1WYxB64N1dZExCij340AgAA//9x"
+		+ "wjG0AAAABklEQVQDAOvXaSnJV8ZgAAAAAElFTkSuQmCC";
 
 	@Inject
 	private Client client;
@@ -56,13 +61,14 @@ public class SimulatorPlugin extends Plugin
 	private final Random random = new Random();
 	/** Teammates chosen with ::simteam. Empty means one clanmate, plus an outsider for drops. */
 	private List<String> chosenTeam = Collections.emptyList();
+	private int bingoTiles;
 
 	@Subscribe
 	public void onCommandExecuted(CommandExecuted event)
 	{
 		String text = String.join(" ", event.getArguments()).trim();
 		String command = event.getCommand().toLowerCase(Locale.ROOT);
-		if (!List.of("simdrop", "simmate", "simpet", "simtime", "simteam").contains(command))
+		if (!List.of("simdrop", "simmate", "simpet", "simtime", "simteam", "simbingo").contains(command))
 		{
 			return;
 		}
@@ -86,6 +92,9 @@ public class SimulatorPlugin extends Plugin
 				break;
 			case "simtime":
 				time(plugin, text.toLowerCase(Locale.ROOT));
+				break;
+			case "simbingo":
+				bingo(plugin, text.equals("off"));
 				break;
 			default:
 				chosenTeam = List.of(text.split(",")).stream()
@@ -131,6 +140,68 @@ public class SimulatorPlugin extends Plugin
 		say("You get a pet: " + name + ". It shows up after a few seconds. (repeats within 5 minutes are skipped)");
 		game(plugin, "You have a funny feeling like you're being followed.");
 		game(plugin, "New item added to your collection log: " + name);
+	}
+
+	/** Everyone in the clan is on a team, both teams finish a tile, and someone of each says something. */
+	private void bingo(SanitySubmissionsPlugin plugin, boolean stop)
+	{
+		if (stop)
+		{
+			plugin.onTeams(null);
+			say("The pretend bingo is over.");
+			return;
+		}
+		BingoTeams.Team own = bingoTeam(-1, "Test Team");
+		BingoTeams.Team rivals = bingoTeam(-2, "Test Rivals");
+		rivals.icon = PARTYHAT;
+		rivals.picture = ClanWebsite.readIcon(PARTYHAT);
+		own.names.add(client.getLocalPlayer().getName());
+		ClanSettings clan = client.getClanSettings();
+		if (clan != null)
+		{
+			for (ClanMember member : clan.getMembers())
+			{
+				if (!own.has(member.getName()))
+				{
+					(own.names.size() > rivals.names.size() ? rivals : own).names.add(member.getName());
+				}
+			}
+		}
+		rivals.names.add(OUTSIDER);
+		BingoTeams teams = new BingoTeams();
+		teams.tileCount = 25;
+		teams.teams = List.of(own, rivals);
+		bingoTiles = bingoTiles % teams.tileCount + 1;
+		say("You are on Test Team. Your team has a flag and the rivals a partyhat, in the clan chat and the clan's member list. Stop with ::simbingo off");
+		plugin.onTeams(teams);
+		plugin.onTileDone(teams, rivals, bingoTile("Zulrah"), bingoTiles, 0);
+		plugin.onTileDone(teams, own, bingoTile("Chambers of Xeric"), bingoTiles, bingoTiles % 3 == 0 ? bingoTiles / 3 : 0);
+		clanChat(client.getLocalPlayer().getName(), "This is a pretend message. My team has a flag.");
+		clanChat(OUTSIDER, "This is a pretend message. My team has a partyhat.");
+	}
+
+	/** Only on your own screen. Other plugins don't hear of it, because some pass the clan chat on to Discord. */
+	private void clanChat(String name, String message)
+	{
+		ClanSettings clan = client.getClanSettings();
+		client.addChatMessage(ChatMessageType.CLAN_CHAT, name, message, clan == null ? "Clan" : clan.getName(), false);
+	}
+
+	private static BingoTeams.Team bingoTeam(int id, String name)
+	{
+		BingoTeams.Team team = new BingoTeams.Team();
+		team.id = id;
+		team.name = name;
+		team.names = new ArrayList<>();
+		team.done = List.of();
+		return team;
+	}
+
+	private static BingoTeams.Tile bingoTile(String name)
+	{
+		BingoTeams.Tile tile = new BingoTeams.Tile();
+		tile.name = name;
+		return tile;
 	}
 
 	private void time(SanitySubmissionsPlugin plugin, String raidName)
