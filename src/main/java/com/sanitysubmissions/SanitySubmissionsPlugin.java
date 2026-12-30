@@ -35,6 +35,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ResizeableChanged;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
@@ -352,7 +353,7 @@ public class SanitySubmissionsPlugin extends Plugin
 		for (ItemStack stack : event.getItems())
 		{
 			int id = itemManager.canonicalize(stack.getId());
-			long price = itemManager.getItemPrice(id) * stack.getQuantity();
+			long price = priceOf(id) * stack.getQuantity();
 			offerDrop(party.selfName(), itemManager.getItemComposition(id).getName(), price, event.getName(), true, false);
 		}
 	}
@@ -683,6 +684,38 @@ public class SanitySubmissionsPlugin extends Plugin
 		}
 		boolean recent = lastLootSource != null && client.getTickCount() - lastLootTick <= SETTLE_TICKS * 2;
 		return recent ? lastLootSource : "Unknown source";
+	}
+
+	/** Untradeable pieces have no price in RuneLite, so they get their share of the finished item. */
+	private long priceOf(int id)
+	{
+		switch (id)
+		{
+			case ItemID.NOXIOUS_HALBERD_PART_1:
+			case ItemID.NOXIOUS_HALBERD_PART_2:
+			case ItemID.NOXIOUS_HALBERD_PART_3:
+				return itemManager.getItemPrice(ItemID.NOXIOUS_HALBERD) / 3;
+			case ItemID.SOULREAPER_AXE_HEAD:
+			case ItemID.SOULREAPER_AXE_EYE:
+			case ItemID.SOULREAPER_AXE_STAFF:
+			case ItemID.SOULREAPER_AXE_LURE:
+				return itemManager.getItemPrice(ItemID.SOULREAPER) / 4;
+			// The other parts of these rings cost next to nothing
+			case ItemID.ULTOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.ULTOR_RING);
+			case ItemID.VENATOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.VENATOR_RING);
+			case ItemID.MAGUS_VESTIGE:
+				return itemManager.getItemPrice(ItemID.MAGUS_RING);
+			case ItemID.BELLATOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.BELLATOR_RING);
+			case ItemID.MOKHAIOTL_CLOTH:
+				return Math.max(0, itemManager.getItemPrice(ItemID.CONFLICTION_GAUNTLETS)
+					- itemManager.getItemPrice(ItemID.ZENYTE_BRACELET_ENCHANTED)
+					- 10_000 * itemManager.getItemPrice(ItemID.DEMON_TEAR));
+			default:
+				return itemManager.getItemPrice(id);
+		}
 	}
 
 	private long priceByName(String itemName)
