@@ -3,6 +3,7 @@ package com.sanitysubmissions;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -40,10 +42,15 @@ import okhttp3.ResponseBody;
 class ClanWebsite
 {
 	private static final String API = "https://sanityosrs.com/api/";
+	/** What fits on a line of chat. The website makes its icons this size. */
+	private static final int MAX_ICON_WIDTH = 19;
+	private static final int MAX_ICON_HEIGHT = 13;
 	private static final String WIKI_IMAGES = "https://oldschool.runescape.wiki/images/";
 	private static final Duration UPDATE_INTERVAL = Duration.ofMinutes(10);
 
 	private static final Duration BINGO_NEWS = Duration.ofDays(7);
+	/** Teams gather before the start, so their icons are there an hour early. */
+	private static final Duration BINGO_WARM_UP = Duration.ofHours(1);
 
 	// The field names in these classes are the website's
 
@@ -160,6 +167,16 @@ class ClanWebsite
 		return Arrays.stream(bingoEvents).anyMatch(event -> event.isRunning(now));
 	}
 
+	/** The bingo that is running or starts within an hour, or null. */
+	@Nullable
+	BingoBoard.Event currentBingo()
+	{
+		Instant now = Instant.now();
+		return Arrays.stream(bingoEvents).filter(event -> event.isRunning(now)).findFirst()
+			.or(() -> Arrays.stream(bingoEvents).filter(event -> event.isRunning(now.plus(BINGO_WARM_UP))).findFirst())
+			.orElse(null);
+	}
+
 	/** Whether the item is on the bingo list and a bingo is running right now. */
 	boolean countsForBingo(String itemName)
 	{
@@ -217,6 +234,43 @@ class ClanWebsite
 	{
 		request(API + "plugin/bingo" + (eventId == null ? "" : "?event_id=" + eventId),
 			body -> gson.fromJson(body.charStream(), BingoBoard.class), done);
+	}
+
+	/** Who is on which team and what they finished. The answer is null when that failed. */
+	void bingoTeams(int eventId, Consumer<BingoTeams> done)
+	{
+		request(API + "plugin/bingo/teams?event_id=" + eventId, body ->
+		{
+			BingoTeams bingo = gson.fromJson(body.charStream(), BingoTeams.class);
+			if (bingo != null && bingo.teams != null)
+			{
+				bingo.teams.forEach(team -> team.picture = readIcon(team.icon));
+			}
+			return bingo;
+		}, done);
+	}
+
+	@Nullable
+	static BufferedImage readIcon(@Nullable String base64)
+	{
+		if (base64 == null)
+		{
+			return null;
+		}
+		try
+		{
+			BufferedImage icon;
+			synchronized (ImageIO.class)
+			{
+				icon = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
+			}
+			return icon == null || icon.getWidth() > MAX_ICON_WIDTH || icon.getHeight() > MAX_ICON_HEIGHT ? null : icon;
+		}
+		catch (IOException | IllegalArgumentException e)
+		{
+			log.debug("Could not read a team icon", e);
+			return null;
+		}
 	}
 
 	/** What this player submitted before, newest first. The answer is null when that failed. */

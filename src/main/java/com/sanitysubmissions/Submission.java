@@ -41,6 +41,9 @@ class Submission
 	private int value;
 	private String recipient = "";
 	private boolean bingo;
+	/** The recipient's own kill count, or null when it is not known. */
+	@Nullable
+	private volatile KillCounts.KillCount killCount;
 
 	// Times
 	private String time = "";
@@ -59,6 +62,13 @@ class Submission
 		team = otherTeam;
 		otherTeam = previous;
 		teamFromParty = !teamFromParty;
+	}
+
+	/** Everyone the plugin noticed in the game, ticked or not. Without the players the user typed in. */
+	List<Teammate> seenInGame()
+	{
+		return (teamFromParty ? otherTeam : team).stream()
+			.filter(t -> t.getSeen() != Teammate.Seen.ADDED).collect(Collectors.toList());
 	}
 
 	int teamSize()

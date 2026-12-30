@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -34,7 +35,12 @@ import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ResizeableChanged;
+import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
@@ -59,6 +65,7 @@ import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.ImageUtil;
+import net.runelite.client.util.Text;
 import net.runelite.http.api.item.ItemPrice;
 import net.runelite.http.api.loottracker.LootRecordType;
 import okhttp3.HttpUrl;
@@ -69,7 +76,7 @@ import okhttp3.HttpUrl;
 	description = "Helps Sanity clan members submit drops and personal best times to the clan Discord",
 	tags = {"clan", "sanity", "drops", "personal best", "pb", "raids", "discord"}
 )
-public class SanitySubmissionsPlugin extends Plugin
+public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.Listener
 {
 	/** RuneLite puts its own name and version in front of it. */
 	static final String USER_AGENT = "sanity-submissions";
@@ -101,7 +108,8 @@ public class SanitySubmissionsPlugin extends Plugin
 
 	/** Worlds with their own economy or progress, where drops and times do not count. */
 	private static final EnumSet<WorldType> IGNORED_WORLDS = EnumSet.of(
-		WorldType.SEASONAL, WorldType.TOURNAMENT_WORLD, WorldType.BETA_WORLD, WorldType.NOSAVE_MODE, WorldType.DEADMAN);
+		WorldType.SEASONAL, WorldType.TOURNAMENT_WORLD, WorldType.BETA_WORLD, WorldType.NOSAVE_MODE, WorldType.DEADMAN,
+		WorldType.QUEST_SPEEDRUNNING);
 
 	@Inject
 	private Client client;
@@ -136,7 +144,17 @@ public class SanitySubmissionsPlugin extends Plugin
 	@Inject
 	private CodewordOverlay codewordOverlay;
 	@Inject
+	private HeadIconOverlay headIconOverlay;
+	@Inject
 	private Provider<BingoPanel> bingoPanels;
+	@Inject
+	private KillCounts killCounts;
+	@Inject
+	private PopUps popUps;
+	@Inject
+	private BingoTracker bingoTracker;
+	@Inject
+	private TeamIcons teamIcons;
 
 	private DropCatalog catalog;
 	private CompletionParser completions;
@@ -150,6 +168,10 @@ public class SanitySubmissionsPlugin extends Plugin
 	/** Player and item to when it was offered. Used to spot the same drop reported twice. */
 	private final Map<String, Offered> offered = new HashMap<>();
 	private final Map<String, Integer> newItems = new HashMap<>();
+	/** The newest item in the player's collection log, or -1 when it is not known yet. */
+	private int lastLogItem = -1;
+	private String lastLogName;
+	private int lastLogTick;
 	/** Said in the chat at the next tick, because there is no chat before the login. */
 	private final Queue<PastSubmission> reviewed = new ConcurrentLinkedQueue<>();
 	private int petTick = -1;
@@ -195,6 +217,7 @@ public class SanitySubmissionsPlugin extends Plugin
 			.build();
 		clientToolbar.addNavigation(navButton);
 		overlayManager.add(codewordOverlay);
+		overlayManager.add(headIconOverlay);
 		website.reload(catalog);
 	}
 
@@ -203,9 +226,14 @@ public class SanitySubmissionsPlugin extends Plugin
 	{
 		clientToolbar.removeNavigation(navButton);
 		overlayManager.remove(codewordOverlay);
+		overlayManager.remove(headIconOverlay);
 		bingoPanel.stop();
 		history.stop();
-		clientThread.invoke(this::forgetCharacter);
+		clientThread.invoke(() ->
+		{
+			forgetCharacter();
+			teamIcons.shutDown();
+		});
 	}
 
 	private void forgetCharacter()
@@ -220,6 +248,11 @@ public class SanitySubmissionsPlugin extends Plugin
 		lastLootSource = null;
 		lootTrackerChecked = false;
 		bingoAnnounced = false;
+		lastLogItem = -1;
+		lastLogName = null;
+		killCounts.reset();
+		popUps.reset();
+		bingoTracker.reset(this);
 	}
 
 	@Subscribe
@@ -234,12 +267,26 @@ public class SanitySubmissionsPlugin extends Plugin
 			// Tick counts restart at login, so nothing timed may carry over
 			forgetCharacter();
 		}
+		if (event.getGameState() == GameState.HOPPING)
+		{
+			// The game sends these again, and that is not a kill or a new item
+			killCounts.reset();
+			lastLogItem = -1;
+		}
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (event.getGroup().equals(SanitySubmissionsConfig.GROUP) && event.getKey().equals("updateList"))
+		if (!event.getGroup().equals(SanitySubmissionsConfig.GROUP))
+		{
+			return;
+		}
+		if (event.getKey().equals("teamIcons") || event.getKey().equals("headIcons") || event.getKey().equals("updateList"))
+		{
+			clientThread.invoke(() -> bingoTracker.reset(this));
+		}
+		if (event.getKey().equals("updateList"))
 		{
 			website.reload(catalog);
 			SwingUtilities.invokeLater(bingoPanel::reset);
@@ -251,6 +298,12 @@ public class SanitySubmissionsPlugin extends Plugin
 	public void onGameTick(GameTick event)
 	{
 		party.onTick();
+		killCounts.onTick();
+		popUps.onTick();
+		if (lastLogItem < 0)
+		{
+			lastLogItem = client.getVarpValue(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0);
+		}
 		if (!lootTrackerChecked)
 		{
 			lootTrackerChecked = true;
@@ -261,6 +314,12 @@ public class SanitySubmissionsPlugin extends Plugin
 		{
 			say(submission.status, ": " + submission + "."
 				+ (submission.reviewer == null ? "" : " Reviewed by " + submission.reviewer + "."));
+			if (config.statusPopUp())
+			{
+				popUps.add(("pb".equals(submission.type) ? "Time " : "Drop ") + submission.status.text.toLowerCase(Locale.ROOT),
+					Text.escapeJagex(submission.toString())
+						+ (submission.reviewer == null ? "" : white("Reviewed by " + submission.reviewer)));
+			}
 		}
 
 		int tick = client.getTickCount();
@@ -274,7 +333,13 @@ public class SanitySubmissionsPlugin extends Plugin
 			{
 				return false;
 			}
-			takeScreenshot(entry.getKey());
+			Submission submission = entry.getKey();
+			// The counter can go up just after the loot
+			if (Names.same(submission.getRecipient(), party.selfName()))
+			{
+				submission.setKillCount(killCounts.of(submission.getSource(), entry.getValue()));
+			}
+			takeScreenshot(submission);
 			return true;
 		});
 
@@ -285,6 +350,10 @@ public class SanitySubmissionsPlugin extends Plugin
 			{
 				petName = newItems.keySet().iterator().next();
 				newItems.remove(petName);
+			}
+			if (petName == null && lastLogName != null && tick - lastLogTick <= SETTLE_TICKS * 2)
+			{
+				petName = lastLogName;
 			}
 			String name = petName == null ? "" : petName;
 			petTick = -1;
@@ -315,6 +384,10 @@ public class SanitySubmissionsPlugin extends Plugin
 		});
 
 		website.updateOldBingo();
+		if (config.tilePopUp() || config.tileMessages() || config.teamIcons() || config.headIcons())
+		{
+			bingoTracker.update(this);
+		}
 		String bingo = bingoAnnounced ? null : website.bingoNews();
 		if (bingo != null)
 		{
@@ -352,7 +425,7 @@ public class SanitySubmissionsPlugin extends Plugin
 		for (ItemStack stack : event.getItems())
 		{
 			int id = itemManager.canonicalize(stack.getId());
-			long price = itemManager.getItemPrice(id) * stack.getQuantity();
+			long price = priceOf(id) * stack.getQuantity();
 			offerDrop(party.selfName(), itemManager.getItemComposition(id).getName(), price, event.getName(), true, false);
 		}
 	}
@@ -386,10 +459,80 @@ public class SanitySubmissionsPlugin extends Plugin
 			petTick = client.getTickCount();
 		}
 		Matcher newItem = NEW_ITEM.matcher(message);
-		if (newItem.find() && (catalog.find(newItem.group("item")) != null || website.countsForBingo(newItem.group("item"))))
+		if (newItem.find())
 		{
-			newItems.put(newItem.group("item"), client.getTickCount());
+			onNewItem(newItem.group("item"));
 		}
+	}
+
+	/** Reported by the chat, by the collection log itself, or by both. */
+	private void onNewItem(String name)
+	{
+		boolean known = newItems.keySet().stream().anyMatch(item -> DropCatalog.key(item).equals(DropCatalog.key(name)));
+		if (!known && (catalog.find(name) != null || website.countsForBingo(name)))
+		{
+			newItems.put(name, client.getTickCount());
+		}
+	}
+
+	/** Also works for players who turned off the game's messages about the collection log. */
+	private void onLogItem(int itemId)
+	{
+		int before = lastLogItem;
+		lastLogItem = itemId;
+		// At login the game first sends nothing, and then the item that was already the newest
+		if (before > 0 && itemId > 0 && itemId != before)
+		{
+			lastLogName = itemManager.getItemComposition(itemManager.canonicalize(itemId)).getName();
+			lastLogTick = client.getTickCount();
+			onNewItem(lastLogName);
+		}
+	}
+
+	@Override
+	public void onTeams(@Nullable BingoTeams teams)
+	{
+		teamIcons.show(config.teamIcons() || config.headIcons() ? teams : null, config.teamIcons());
+	}
+
+	@Override
+	public void onTileDone(BingoTeams teams, BingoTeams.Team team, BingoTeams.Tile tile, int tilesDone, int level)
+	{
+		boolean own = team.has(party.selfName());
+		if (config.tileMessages())
+		{
+			say((own ? "Your team" : team.name) + " finished " + tile.name + " (" + tilesDone + "/" + teams.tileCount + ")."
+				+ (level > 0 ? " Level " + level + " is done." : ""));
+		}
+		if (own && config.tilePopUp())
+		{
+			popUps.add(level > 0 ? "Level " + level + " complete" : "Bingo tile complete",
+				Text.escapeJagex(tile.name) + white(tilesDone + " of " + teams.tileCount + " tiles"));
+		}
+	}
+
+	/** Under the first line of a pop-up, like the game does it. */
+	private static String white(String text)
+	{
+		return "<br><br><col=ffffff>" + Text.escapeJagex(text) + "</col>";
+	}
+
+	@Subscribe
+	public void onScriptCallbackEvent(ScriptCallbackEvent event)
+	{
+		teamIcons.onScriptCallbackEvent(event);
+	}
+
+	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event)
+	{
+		teamIcons.onScriptPreFired(event);
+	}
+
+	@Subscribe
+	public void onScriptPostFired(ScriptPostFired event)
+	{
+		teamIcons.onScriptPostFired(event);
 	}
 
 	/** Someone is named as receiving an item. The player's own loot is picked up when it is opened. */
@@ -475,7 +618,8 @@ public class SanitySubmissionsPlugin extends Plugin
 		for (String name : names)
 		{
 			boolean clan = isClanMember(name);
-			drop.getTeam().add(new Teammate(name, clan, everyone || clan || Names.same(name, recipient)));
+			drop.getTeam().add(new Teammate(name, clan, raid != null ? Teammate.Seen.RAID : Teammate.Seen.FIGHT,
+				everyone || clan || Names.same(name, recipient)));
 		}
 		if (raid == null)
 		{
@@ -491,20 +635,20 @@ public class SanitySubmissionsPlugin extends Plugin
 			.filter(name -> drop.getTeam().stream().noneMatch(t -> Names.same(t.getName(), name)))
 			.filter(this::isClanMember)
 			.limit(MAX_BYSTANDERS)
-			.forEach(name -> drop.getTeam().add(new Teammate(name, true, false)));
+			.forEach(name -> drop.getTeam().add(new Teammate(name, true, Teammate.Seen.NEARBY, false)));
 	}
 
 	/** Lets the user choose when RuneLite's party is not the same as the players who were fighting. */
 	private void offerParty(Submission drop)
 	{
 		List<Teammate> members = new ArrayList<>();
-		members.add(new Teammate(party.selfName(), isClanMember(party.selfName()), true));
+		members.add(new Teammate(party.selfName(), isClanMember(party.selfName()), Teammate.Seen.PARTY, true));
 		for (PartyMember member : partyService.getMembers())
 		{
 			String name = Names.clean(member.getDisplayName());
 			if (member.isLoggedIn() && !name.isEmpty() && members.stream().noneMatch(t -> Names.same(t.getName(), name)))
 			{
-				members.add(new Teammate(name, isClanMember(name), true));
+				members.add(new Teammate(name, isClanMember(name), Teammate.Seen.PARTY, true));
 			}
 		}
 		if (members.size() > 1 && !includedNames(members).equals(includedNames(drop.getTeam())))
@@ -540,7 +684,7 @@ public class SanitySubmissionsPlugin extends Plugin
 		}
 		for (String name : names)
 		{
-			time.getTeam().add(new Teammate(name, isClanMember(name), true));
+			time.getTeam().add(new Teammate(name, isClanMember(name), Teammate.Seen.RAID, true));
 		}
 
 		if (ignoredWorld() || !wantsTime(time))
@@ -685,6 +829,38 @@ public class SanitySubmissionsPlugin extends Plugin
 		return recent ? lastLootSource : "Unknown source";
 	}
 
+	/** Untradeable pieces have no price in RuneLite, so they get their share of the finished item. */
+	private long priceOf(int id)
+	{
+		switch (id)
+		{
+			case ItemID.NOXIOUS_HALBERD_PART_1:
+			case ItemID.NOXIOUS_HALBERD_PART_2:
+			case ItemID.NOXIOUS_HALBERD_PART_3:
+				return itemManager.getItemPrice(ItemID.NOXIOUS_HALBERD) / 3;
+			case ItemID.SOULREAPER_AXE_HEAD:
+			case ItemID.SOULREAPER_AXE_EYE:
+			case ItemID.SOULREAPER_AXE_STAFF:
+			case ItemID.SOULREAPER_AXE_LURE:
+				return itemManager.getItemPrice(ItemID.SOULREAPER) / 4;
+			// The other parts of these rings cost next to nothing
+			case ItemID.ULTOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.ULTOR_RING);
+			case ItemID.VENATOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.VENATOR_RING);
+			case ItemID.MAGUS_VESTIGE:
+				return itemManager.getItemPrice(ItemID.MAGUS_RING);
+			case ItemID.BELLATOR_VESTIGE:
+				return itemManager.getItemPrice(ItemID.BELLATOR_RING);
+			case ItemID.MOKHAIOTL_CLOTH:
+				return Math.max(0, itemManager.getItemPrice(ItemID.CONFLICTION_GAUNTLETS)
+					- itemManager.getItemPrice(ItemID.ZENYTE_BRACELET_ENCHANTED)
+					- 10_000 * itemManager.getItemPrice(ItemID.DEMON_TEAR));
+			default:
+				return itemManager.getItemPrice(id);
+		}
+	}
+
 	private long priceByName(String itemName)
 	{
 		return itemManager.search(itemName).stream()
@@ -770,6 +946,14 @@ public class SanitySubmissionsPlugin extends Plugin
 		if (event.getVarbitId() == VarbitID.CHATBOX_TRANSPARENCY)
 		{
 			recolorChat();
+		}
+		if (event.getVarbitId() == -1)
+		{
+			killCounts.onChanged(event.getVarpId(), event.getValue());
+			if (event.getVarpId() == VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0)
+			{
+				onLogItem(event.getValue());
+			}
 		}
 	}
 }
