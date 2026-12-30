@@ -1890,6 +1890,10 @@ public class ScenarioTest
 		said(1, "Your team finished Chambers of Xeric (1/25).");
 		said(1, "Test Rivals finished Zulrah (1/25).");
 		poppedUp(1, "Bingo tile complete", "Chambers of Xeric<br><br><col=ffffff>1 of 25 tiles</col>");
+		verify(client).addChatMessage(eq(ChatMessageType.CLAN_CHAT), eq("Me"), anyString(), any(), eq(false));
+		verify(client).addChatMessage(eq(ChatMessageType.CLAN_CHAT), eq(SimulatorPlugin.OUTSIDER), anyString(), any(), eq(false));
+		assertEquals("no rank, only a partyhat", 15, drawn(ChatMessageType.CLAN_CHAT, SimulatorPlugin.OUTSIDER, -1)[2]);
+		assertEquals("my rank and a flag", 9 + 1 + 11, drawn(ChatMessageType.CLAN_CHAT, "Me", 3100)[2]);
 		assertEquals("Clannie is a rival", 9 + 1 + 15, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
 		simulate(simulator, "simbingo", "off");
 		assertEquals(9, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);

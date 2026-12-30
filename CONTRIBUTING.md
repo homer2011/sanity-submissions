@@ -36,7 +36,7 @@ The client started by `./gradlew run` has extra chat commands that fake drops an
 | `::simmate` | A clanmate gets an Avernic defender hilt. An item name works here too |
 | `::simpet` | You get a Lil' zik. A pet name works here too |
 | `::simtime tob` | You finish a raid with a new best time. Also `toa`, `cox` and `tfa` |
-| `::simbingo` | Puts the whole clan on two pretend teams, and both finish a tile: a pop-up, two chat lines, and a flag or a partyhat in the clan chat and member list. Every third time a level is done. `::simbingo off` stops it |
+| `::simbingo` | Puts the whole clan on two pretend teams, and both finish a tile: a pop-up, two chat lines, two pretend lines in the clan chat that only you see, and a flag or a partyhat in the clan chat and member list. Every third time a level is done. `::simbingo off` stops it |
 | `::simteam Name one, Name two` | Sets who is on your test team. Without names it goes back to the standard team |
 
 The standard team is you and the first other member on the clan list, plus "Test Rando" from outside the clan for drops. Nothing is sent until you press Submit or type `::submit`, so set a webhook for a private test channel first.

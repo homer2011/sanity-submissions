@@ -142,7 +142,7 @@ public class SimulatorPlugin extends Plugin
 		game(plugin, "New item added to your collection log: " + name);
 	}
 
-	/** Everyone in the clan is on a team, and both teams finish a tile. */
+	/** Everyone in the clan is on a team, both teams finish a tile, and someone of each says something. */
 	private void bingo(SanitySubmissionsPlugin plugin, boolean stop)
 	{
 		if (stop)
@@ -167,6 +167,7 @@ public class SimulatorPlugin extends Plugin
 				}
 			}
 		}
+		rivals.names.add(OUTSIDER);
 		BingoTeams teams = new BingoTeams();
 		teams.tileCount = 25;
 		teams.teams = List.of(own, rivals);
@@ -175,6 +176,15 @@ public class SimulatorPlugin extends Plugin
 		plugin.onTeams(teams);
 		plugin.onTileDone(teams, rivals, bingoTile("Zulrah"), bingoTiles, 0);
 		plugin.onTileDone(teams, own, bingoTile("Chambers of Xeric"), bingoTiles, bingoTiles % 3 == 0 ? bingoTiles / 3 : 0);
+		clanChat(client.getLocalPlayer().getName(), "This is a pretend message. My team has a flag.");
+		clanChat(OUTSIDER, "This is a pretend message. My team has a partyhat.");
+	}
+
+	/** Only on your own screen. Other plugins don't hear of it, because some pass the clan chat on to Discord. */
+	private void clanChat(String name, String message)
+	{
+		ClanSettings clan = client.getClanSettings();
+		client.addChatMessage(ChatMessageType.CLAN_CHAT, name, message, clan == null ? "Clan" : clan.getName(), false);
 	}
 
 	private static BingoTeams.Team bingoTeam(int id, String name)
