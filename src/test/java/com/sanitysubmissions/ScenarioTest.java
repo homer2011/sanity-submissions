@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -41,8 +42,11 @@ import javax.swing.plaf.basic.BasicHTML;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.IndexedSprite;
 import net.runelite.api.IterableHashTable;
 import net.runelite.api.MessageNode;
+import net.runelite.api.ScriptID;
+import net.runelite.api.SpritePixels;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -58,15 +62,27 @@ import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ResizeableChanged;
+import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetModalMode;
+import net.runelite.api.widgets.WidgetTextAlignment;
+import net.runelite.api.widgets.WidgetType;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.game.SpriteManager;
 import net.runelite.client.party.PartyMember;
 import net.runelite.client.party.PartyService;
 import net.runelite.client.plugins.PluginManager;
@@ -83,6 +99,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -112,6 +129,9 @@ public class ScenarioTest
 	private static final int SCYTHE = 22486;
 	private static final int BONES = 526;
 	private static final int CUDGEL = 23528;
+	private static final int LIL_ZIK = 22473;
+	/** The chat icons before it are the game's and other plugins'. */
+	private static final int FIRST_TEAM_ICON = 40;
 
 	private final Client client = mock(Client.class);
 	private final ClientToolbar toolbar = mock(ClientToolbar.class);
@@ -132,6 +152,10 @@ public class ScenarioTest
 	private final SanitySubmissionsConfig config = mock(SanitySubmissionsConfig.class, Mockito.CALLS_REAL_METHODS);
 	private final Map<Integer, Integer> varbits = new HashMap<>();
 	private final Map<Integer, String> names = new HashMap<>();
+	private final Map<Integer, Integer> varps = new HashMap<>();
+	private final Map<Integer, SpritePixels> spriteOverrides = new HashMap<>();
+	private final ChatIconManager chatIcons = mock(ChatIconManager.class);
+	private final SpriteManager sprites = mock(SpriteManager.class);
 	private Set<String> clan = Set.of("Me", "Clannie");
 	private int tick = 1000;
 	private Injector injector;
@@ -146,6 +170,15 @@ public class ScenarioTest
 		when(client.getTickCount()).thenAnswer(i -> tick);
 		when(client.getVarbitValue(anyInt())).thenAnswer(i -> varbits.getOrDefault(i.<Integer>getArgument(0), 0));
 		when(client.getVarcStrValue(anyInt())).thenAnswer(i -> names.getOrDefault(i.<Integer>getArgument(0), ""));
+		when(client.getVarpValue(anyInt())).thenAnswer(i -> varps.getOrDefault(i.<Integer>getArgument(0), 0));
+		when(client.getSpriteOverrides()).thenReturn(spriteOverrides);
+		when(client.createSpritePixels(any(), anyInt(), anyInt())).thenAnswer(i -> mock(SpritePixels.class));
+		IndexedSprite[] modIcons = new IndexedSprite[FIRST_TEAM_ICON + 2];
+		Arrays.setAll(modIcons, i -> mock(IndexedSprite.class));
+		when(client.getModIcons()).thenReturn(modIcons);
+		when(chatIcons.registerChatIcon(any())).thenReturn(0, 1);
+		when(chatIcons.chatIconIndex(anyInt())).thenAnswer(i -> FIRST_TEAM_ICON + i.<Integer>getArgument(0));
+		when(sprites.getSprite(anyInt(), anyInt())).thenReturn(new BufferedImage(9, 9, BufferedImage.TYPE_INT_ARGB));
 		when(client.getWorldType()).thenReturn(EnumSet.noneOf(net.runelite.api.WorldType.class));
 		when(client.getTopLevelWorldView()).thenReturn(world);
 		players();
@@ -205,6 +238,8 @@ public class ScenarioTest
 			binder.bind(SanitySubmissionsConfig.class).toInstance(config);
 			binder.bind(DiscordSender.class).toInstance(sender);
 			binder.bind(OverlayManager.class).toInstance(overlays);
+			binder.bind(ChatIconManager.class).toInstance(chatIcons);
+			binder.bind(SpriteManager.class).toInstance(sprites);
 		});
 		plugin = injector.getInstance(SanitySubmissionsPlugin.class);
 
@@ -271,6 +306,15 @@ public class ScenarioTest
 	private void chat(ChatMessageType type, String message)
 	{
 		plugin.onChatMessage(new ChatMessage(null, type, "", message, null, 0));
+	}
+
+	private void varp(int id, int value)
+	{
+		varps.put(id, value);
+		VarbitChanged changed = new VarbitChanged();
+		changed.setVarpId(id);
+		changed.setValue(value);
+		plugin.onVarbitChanged(changed);
 	}
 
 	private void finishTheatre()
@@ -423,6 +467,144 @@ public class ScenarioTest
 	}
 
 	@Test
+	public void newLogItemsAreSeenWithoutTheChat() throws Exception
+	{
+		item(LIL_ZIK, "Lil' zik", 0);
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, 0);
+		ticks(1);
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, SCYTHE);
+		ticks(8);
+		assertNull("the login only tells what was the newest already", newest());
+
+		chat(ChatMessageType.GAMEMESSAGE, "You have a funny feeling like you're being followed.");
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, LIL_ZIK);
+		ticks(8);
+		Submission pet = newest();
+		assertEquals("Lil' Zik", pet.getItem());
+		SwingUtilities.invokeAndWait(() -> panel.remove(pet));
+		assertNull("one drop for one pet", newest());
+
+		// The chat and the log both report it
+		chat(ChatMessageType.GAMEMESSAGE, "New item added to your collection log: Scythe of vitur");
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, SCYTHE);
+		ticks(8);
+		Submission scythe = newest();
+		assertTrue(scythe.getItem().startsWith("Scythe of vitur"));
+		SwingUtilities.invokeAndWait(() -> panel.remove(scythe));
+		assertNull(newest());
+
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, BONES);
+		ticks(8);
+		assertNull("not on the clan's list", newest());
+	}
+
+	@Test
+	public void turnedOnWhilePlayingTheNextLogItemIsNew() throws Exception
+	{
+		varps.put(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, BONES);
+		ticks(1);
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, SCYTHE);
+		ticks(8);
+		assertTrue(newest().getItem().startsWith("Scythe of vitur"));
+		Submission scythe = newest();
+		SwingUtilities.invokeAndWait(() -> panel.remove(scythe));
+
+		GameStateChanged hop = new GameStateChanged();
+		hop.setGameState(GameState.HOPPING);
+		plugin.onGameStateChanged(hop);
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, 0);
+		varp(VarPlayerID.COLLECTION_OVERVIEW_LAST_ITEM0, SCYTHE);
+		ticks(8);
+		assertNull("hopping worlds is not a new item", newest());
+	}
+
+	@Test
+	public void killCountGoesWithTheOwnDrop() throws Exception
+	{
+		varps.put(VarPlayerID.TOTAL_COMPLETED_THEATREOFBLOOD, 40);
+		varps.put(VarPlayerID.TOTAL_COMPLETED_THEATREOFBLOOD_HARD, 11);
+		theatre("Me", "Clannie");
+		finishTheatre();
+		varp(VarPlayerID.TOTAL_COMPLETED_THEATREOFBLOOD_HARD, 12);
+		loot("Theatre of Blood", SCYTHE);
+		assertEquals("the mode that was just finished",
+			new KillCounts.KillCount("Theatre of Blood (Hard Mode)", 12), newest().getKillCount());
+		assertTrue(hasText(panel, "Theatre of Blood, KC 12"));
+		JsonObject sent = DiscordSender.data(newest(), "Me").getAsJsonObject("killCount");
+		assertEquals("{\"name\":\"Theatre of Blood (Hard Mode)\",\"count\":12}", sent.toString());
+	}
+
+	@Test
+	public void killCountOfABossWithOneCounterOrAnotherName()
+	{
+		KillCounts kills = injector.getInstance(KillCounts.class);
+		varps.put(VarPlayerID.TOTAL_LEVIATHAN_KILLS, 5);
+		varps.put(VarPlayerID.TOTAL_NEX_KILLS, 300);
+		varps.put(VarPlayerID.TOTAL_SOL_KILLS, 7);
+		ticks(1);
+		assertEquals(300, kills.of("Nex", tick).getCount());
+		assertNull("awakened or not?", kills.of("The Leviathan", tick));
+		assertNull(kills.of("Fortis Colosseum", tick));
+		assertNull("never killed", kills.of("Zulrah", tick));
+
+		varp(VarPlayerID.TOTAL_SOL_KILLS, 8);
+		assertEquals("Sol Heredit", kills.of("Fortis Colosseum", tick + 1).getName());
+		assertNull("that was a while ago", kills.of("Man", tick + 10));
+		varp(VarPlayerID.TOTAL_LEVIATHAN_AWAKENED_KILLS, 1);
+		assertEquals("Leviathan (Awakened)", kills.of("The Leviathan", tick).getName());
+	}
+
+	@Test
+	public void killCountOfSomeoneElseIsNotKnown() throws Exception
+	{
+		varps.put(VarPlayerID.TOTAL_COMPLETED_THEATREOFBLOOD, 40);
+		theatre("Me", "Clannie");
+		finishTheatre();
+		varp(VarPlayerID.TOTAL_COMPLETED_THEATREOFBLOOD, 41);
+		loot("Theatre of Blood", BONES);
+		chat(ChatMessageType.FRIENDSCHATNOTIFICATION, "Clannie found something special: Scythe of vitur (uncharged)");
+		ticks(12);
+		if (newest() != null && newest().getType() == Submission.Type.DROP)
+		{
+			assertNull(newest().getKillCount());
+			assertFalse(DiscordSender.data(newest(), "Me").has("killCount"));
+		}
+	}
+
+	@Test
+	public void staffHearHowEveryoneWasSeen() throws Exception
+	{
+		NPC man = mock(NPC.class);
+		when(man.getName()).thenReturn("Man");
+		players(player("Me", man), player("Rando A", man), player("Clannie", null), player("Rando B", null));
+		ticks(10);
+		loot("Man", SCYTHE);
+		Submission drop = newest();
+		drop.getTeam().add(new Teammate("Typed", false, Teammate.Seen.ADDED, true));
+		JsonObject sent = DiscordSender.data(drop, "Me");
+		assertEquals("only names that are in the list on the screen",
+			"{\"fight\":[\"Me\",\"Rando A\"],\"nearby\":[\"Clannie\"]}", sent.getAsJsonObject("seen").toString());
+		assertTrue(sent.toString(), sent.toString().contains("Typed"));
+
+		for (int i = 0; i < 30; i++)
+		{
+			drop.getTeam().add(new Teammate("Extra " + i, false, Teammate.Seen.FIGHT, false));
+		}
+		JsonObject seen = DiscordSender.data(drop, "Me").getAsJsonObject("seen");
+		// Rando A and Clannie are not ticked either
+		assertEquals("Me and 20 others", 21, seen.getAsJsonArray("fight").size() + seen.getAsJsonArray("nearby").size());
+		assertEquals(12, seen.get("more").getAsInt());
+	}
+
+	@Test
+	public void questSpeedrunningWorldsDoNotCount() throws Exception
+	{
+		when(client.getWorldType()).thenReturn(EnumSet.of(net.runelite.api.WorldType.QUEST_SPEEDRUNNING));
+		loot("Man", SCYTHE);
+		assertNull(newest());
+	}
+
+	@Test
 	public void warnsOnceWhenLootTrackerIsOff()
 	{
 		ticks(1);
@@ -537,7 +719,7 @@ public class ScenarioTest
 		Submission drop = newest();
 		assertEquals("only I was fighting", "Me", drop.teamNames());
 		assertEquals("Clannie can be ticked, strangers are left out",
-			List.of(new Teammate("Me", true, true), new Teammate("Clannie", true, false)), drop.getTeam());
+			List.of(new Teammate("Me", true, Teammate.Seen.FIGHT, true), new Teammate("Clannie", true, Teammate.Seen.NEARBY, false)), drop.getTeam());
 		render("choice");
 
 		JToggleButton party = toggle(panel, "Party (3)");
@@ -1185,6 +1367,248 @@ public class ScenarioTest
 		said(3, "Reviewed by");
 	}
 
+	/** The number of tiles each team has finished. Tile 1 is "Tile 1". */
+	private void teams(int best, int bestLevels, int mine, int mineLevels)
+	{
+		StringBuilder teams = new StringBuilder();
+		for (int team = 20; team <= 21; team++)
+		{
+			StringBuilder done = new StringBuilder();
+			for (int tile = 1; tile <= (team == 20 ? best : mine); tile++)
+			{
+				done.append(tile == 1 ? "" : ",").append("{'id':").append(tile).append(",'name':'Tile ").append(tile).append("'}");
+			}
+			teams.append(team == 20 ? "" : ",").append("{'id':").append(team).append(",'name':'").append(team == 20 ? "The <Best>" : "Mine")
+				.append("','names':").append(team == 20 ? "['Some-one']" : "['clannie','me']")
+				.append(",'levelsDone':").append(team == 20 ? bestLevels : mineLevels).append(",'done':[").append(done).append("]}");
+		}
+		website.put("/api/plugin/bingo/teams", ("{'id':8,'tileCount':25,'teams':[" + teams + "]}").replace('\'', '"'));
+	}
+
+	/** The website is asked once a minute, and there is no waiting for that here. */
+	private void minuteLater() throws Exception
+	{
+		java.lang.reflect.Field lastUpdate = BingoTracker.class.getDeclaredField("lastUpdate");
+		lastUpdate.setAccessible(true);
+		lastUpdate.set(injector.getInstance(BingoTracker.class), Instant.EPOCH);
+		ticks(10);
+	}
+
+	private void poppedUp(int times, String title, String text)
+	{
+		verify(client, times(times)).runScript(3343, title, text, -1);
+	}
+
+	@Test
+	public void finishedTilesAreToldOnce() throws Exception
+	{
+		teams(1, 0, 2, 0);
+		bingo(-1, 1);
+		login();
+		said(0, "finished");
+		minuteLater();
+		said(0, "finished");
+
+		teams(3, 0, 3, 1);
+		minuteLater();
+		ticks(20);
+		said(1, "The <lt>Best<gt> finished Tile 2 (2/25).".replaceAll("<[^>]*>", ""));
+		said(1, "Your team finished Tile 3 (3/25). Level 1 is done.");
+		said(3, " finished ");
+		poppedUp(1, "Level 1 complete", "Tile 3<br><br><col=ffffff>3 of 25 tiles</col>");
+		verify(client, times(1)).runScript(any(), any(), any(), any());
+
+		teams(3, 0, 5, 1);
+		minuteLater();
+		ticks(20);
+		poppedUp(1, "Bingo tile complete", "Tile 4<br><br><col=ffffff>4 of 25 tiles</col>");
+		poppedUp(1, "Bingo tile complete", "Tile 5<br><br><col=ffffff>5 of 25 tiles</col>");
+		// A drop that staff took back and approved again is no news
+		teams(3, 0, 4, 1);
+		minuteLater();
+		teams(3, 0, 5, 1);
+		minuteLater();
+		ticks(20);
+		verify(client, times(3)).runScript(any(), any(), any(), any());
+		said(5, " finished ");
+	}
+
+	@Test
+	public void tilesAreQuietWhenTurnedOffOrAfterTheBingo() throws Exception
+	{
+		when(config.tileMessages()).thenReturn(false);
+		when(config.tilePopUp()).thenReturn(false);
+		teams(1, 0, 1, 0);
+		bingo(-1, 1);
+		login();
+		teams(1, 0, 2, 0);
+		minuteLater();
+		said(0, "finished");
+		verify(client, never()).runScript(any(), any(), any(), any());
+
+		when(config.teamIcons()).thenReturn(false);
+		requested.clear();
+		minuteLater();
+		assertFalse("nothing to ask for", requested.stream().anyMatch(url -> url.contains("bingo/teams")));
+		when(config.teamIcons()).thenReturn(true);
+		bingo(-3, -1);
+		login();
+		requested.clear();
+		minuteLater();
+		assertFalse("the bingo is over", requested.stream().anyMatch(url -> url.contains("bingo/teams")));
+	}
+
+	@Test
+	public void popUpsWaitForTheGamesOwn() throws Exception
+	{
+		PopUps popUps = injector.getInstance(PopUps.class);
+		Widget box = mock(Widget.class);
+		when(box.getWidth()).thenReturn(200);
+		when(box.getHeight()).thenReturn(80);
+		when(client.getWidget(InterfaceID.NotificationDisplay.CONTAINER)).thenReturn(box);
+		popUps.add("First", "a");
+		popUps.add("Second", "b");
+		ticks(5);
+		verify(client, never()).runScript(any(), any(), any(), any());
+		when(box.isHidden()).thenReturn(true);
+		ticks(2);
+		poppedUp(1, "First", "a");
+		poppedUp(0, "Second", "b");
+		when(box.isHidden()).thenReturn(false);
+		ticks(6);
+		poppedUp(0, "Second", "b");
+		when(box.isHidden()).thenReturn(true);
+		ticks(2);
+		poppedUp(1, "Second", "b");
+		verify(client, atLeastOnce()).openInterface(35913770, InterfaceID.NOTIFICATION_DISPLAY, WidgetModalMode.MODAL_CLICKTHROUGH);
+	}
+
+	@Test
+	public void reviewsPopUpOnlyWhenTurnedOn() throws Exception
+	{
+		for (boolean on : new boolean[]{false, true})
+		{
+			when(config.statusPopUp()).thenReturn(on);
+			submissions("review");
+			useWebsite();
+			ticks(10);
+			openSubmissions();
+			ticks(1);
+			submissions("approved");
+			openSubmissions();
+			ticks(5);
+			poppedUp(on ? 1 : 0, "Drop approved", "Name0<br><br><col=ffffff>Reviewed by Boss</col>");
+			savedSettings.clear();
+		}
+	}
+
+	private MessageNode clanLine(int id, ChatMessageType type)
+	{
+		MessageNode line = mock(MessageNode.class);
+		when(line.getType()).thenReturn(type);
+		@SuppressWarnings("unchecked")
+		IterableHashTable<MessageNode> lines = mock(IterableHashTable.class);
+		when(lines.get(id)).thenReturn(line);
+		when(lines.iterator()).thenAnswer(i -> List.of(line).iterator());
+		when(client.getMessages()).thenReturn(lines);
+		return line;
+	}
+
+	/** Runs the two steps the game takes to draw a line of chat. Returns the name, and the number and width of the rank. */
+	private Object[] drawn(ChatMessageType type, String name, int rankSprite)
+	{
+		clanLine(77, type);
+		Object[] texts = {"unrelated", name, "message", "x"};
+		when(client.getObjectStack()).thenReturn(texts);
+		when(client.getObjectStackSize()).thenReturn(4);
+		when(client.getIntStack()).thenReturn(new int[]{5, 77});
+		when(client.getIntStackSize()).thenReturn(2);
+		ScriptCallbackEvent building = new ScriptCallbackEvent();
+		building.setEventName("chatMessageBuilding");
+		plugin.onScriptCallbackEvent(building);
+
+		Object[] layout = {"[Sanity]", texts[1], "message"};
+		int[] numbers = new int[16];
+		numbers[2] = rankSprite;
+		numbers[3] = 9;
+		numbers[4] = 9;
+		when(client.getObjectStack()).thenReturn(layout);
+		when(client.getObjectStackSize()).thenReturn(3);
+		when(client.getIntStack()).thenReturn(numbers);
+		when(client.getIntStackSize()).thenReturn(16);
+		plugin.onScriptPreFired(new ScriptPreFired(4483));
+		return new Object[]{layout[1], numbers[2], numbers[3], numbers[4]};
+	}
+
+	@Test
+	public void teamIconsStandNextToTheRank() throws Exception
+	{
+		Object[] untouched = {"Clannie", 3100, 9, 9};
+		assertArrayEquals("no bingo", untouched, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100));
+
+		teams(1, 0, 1, 0);
+		bingo(-1, 1);
+		login();
+		// The flag of the second team
+		Object[] line = drawn(ChatMessageType.CLAN_CHAT, "<img=3>Clannie", 3100);
+		assertEquals("the ironman icon stays with the name", "<img=3>Clannie", line[0]);
+		assertTrue(spriteOverrides.containsKey((Integer) line[1]));
+		assertEquals("rank, a gap and the flag", 9 + 1 + 11, line[2]);
+		assertEquals(13, line[3]);
+		assertArrayEquals("the same picture again", line, drawn(ChatMessageType.CLAN_CHAT, "<img=3>Clannie", 3100));
+		assertEquals("without a rank only the flag", 11, drawn(ChatMessageType.CLAN_GUEST_CHAT, "Me", -1)[2]);
+		assertArrayEquals(new Object[]{"<img=" + (FIRST_TEAM_ICON + 1) + ">Me", -500, 9, 9},
+			drawn(ChatMessageType.CLAN_CHAT, "Me", -500));
+		assertArrayEquals("not on a team", new Object[]{"Rando", 3100, 9, 9}, drawn(ChatMessageType.CLAN_CHAT, "Rando", 3100));
+		assertArrayEquals("only the clan's chat", untouched, drawn(ChatMessageType.PUBLICCHAT, "Clannie", 3100));
+
+		ConfigChanged changed = new ConfigChanged();
+		changed.setGroup("sanitysubmissions");
+		changed.setKey("teamIcons");
+		when(config.teamIcons()).thenReturn(false);
+		plugin.onConfigChanged(changed);
+		assertArrayEquals(untouched, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100));
+		minuteLater();
+		assertArrayEquals(untouched, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100));
+		plugin.shutDown();
+		assertTrue("nothing is left behind", spriteOverrides.isEmpty());
+	}
+
+	@Test
+	public void teamIconsInTheMemberList() throws Exception
+	{
+		String[] texts = {"Some one", "World 330", "Rando"};
+		Widget[] rows = new Widget[texts.length + 1];
+		for (int i = 0; i < texts.length; i++)
+		{
+			int row = i;
+			rows[i] = mock(Widget.class);
+			when(rows[i].getType()).thenReturn(WidgetType.TEXT);
+			when(rows[i].getXTextAlignment()).thenReturn(i == 1 ? WidgetTextAlignment.RIGHT : WidgetTextAlignment.LEFT);
+			when(rows[i].getText()).thenAnswer(x -> texts[row]);
+			when(rows[i].setText(anyString())).thenAnswer(x ->
+			{
+				texts[row] = x.getArgument(0);
+				return x.getMock();
+			});
+		}
+		Widget list = mock(Widget.class);
+		when(list.getChildren()).thenReturn(rows);
+		when(client.getWidget(InterfaceID.ClansSidepanel.PLAYERLIST)).thenReturn(list);
+
+		teams(1, 0, 1, 0);
+		// Teams gather in the last hour before the start
+		bingo(0, 5);
+		login();
+		ScriptPostFired drawn = new ScriptPostFired(ScriptID.CLAN_SIDEPANEL_DRAW);
+		plugin.onScriptPostFired(drawn);
+		plugin.onScriptPostFired(drawn);
+		assertArrayEquals(new String[]{"<img=" + FIRST_TEAM_ICON + ">Some one", "World 330", "Rando"}, texts);
+
+		website(false);
+		assertEquals("Some one", texts[0]);
+	}
+
 	private static List<JComboBox<?>> combos(Container within)
 	{
 		List<JComboBox<?>> found = new ArrayList<>();
@@ -1315,6 +1739,52 @@ public class ScenarioTest
 		}
 	}
 
+	/** They have no price of their own, so without this they were skipped in silence. */
+	@Test
+	public void untradeablePiecesGetAShareOfTheFinishedItem() throws Exception
+	{
+		item(ItemID.NOXIOUS_HALBERD, "Noxious halberd", 30_177_893L);
+		item(ItemID.SOULREAPER, "Soulreaper axe", 304_584_495L);
+		item(ItemID.ULTOR_RING, "Ultor ring", 98_763_033L);
+		item(ItemID.VENATOR_RING, "Venator ring", 63_851_331L);
+		item(ItemID.MAGUS_RING, "Magus ring", 20_744_457L);
+		item(ItemID.BELLATOR_RING, "Bellator ring", 15_592_025L);
+		item(ItemID.CONFLICTION_GAUNTLETS, "Confliction gauntlets", 56_073_244L);
+		item(ItemID.ZENYTE_BRACELET_ENCHANTED, "Tormented bracelet", 17_195_000L);
+		item(ItemID.DEMON_TEAR, "Demon tear", 261L);
+
+		Map<Integer, Integer> millions = Map.ofEntries(
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_1, 11),
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_2, 11),
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_3, 11),
+			Map.entry(ItemID.SOULREAPER_AXE_HEAD, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_EYE, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_STAFF, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_LURE, 77),
+			Map.entry(ItemID.ULTOR_VESTIGE, 99),
+			Map.entry(ItemID.VENATOR_VESTIGE, 64),
+			Map.entry(ItemID.MAGUS_VESTIGE, 21),
+			Map.entry(ItemID.BELLATOR_VESTIGE, 16),
+			Map.entry(ItemID.MOKHAIOTL_CLOTH, 37));
+		for (Map.Entry<Integer, Integer> piece : millions.entrySet())
+		{
+			String name = "Piece " + piece.getKey();
+			item(piece.getKey(), name, 0);
+			loot("Araxxor", piece.getKey());
+			assertEquals(name, newest().getItem());
+			assertEquals(name, (int) piece.getValue(), newest().getValue());
+		}
+	}
+
+	@Test
+	public void clothIsSkippedWhileTheGauntletsHaveNoPrice() throws Exception
+	{
+		item(ItemID.ZENYTE_BRACELET_ENCHANTED, "Tormented bracelet", 17_195_000L);
+		item(ItemID.MOKHAIOTL_CLOTH, "Mokhaiotl cloth", 0);
+		loot("Doom of Mokhaiotl", ItemID.MOKHAIOTL_CLOTH);
+		assertNull(newest());
+	}
+
 	@Test
 	public void cheapLootIsIgnored() throws Exception
 	{
@@ -1376,6 +1846,14 @@ public class ScenarioTest
 		clan = Set.of("Me", "Clannie", "Two Words");
 		simulate(simulator, "simteam", "Clannie,", "Two", "Words");
 		assertEquals("Me, Clannie, Two Words", simulate(simulator, "simtime").teamNames());
+
+		simulate(simulator, "simbingo");
+		said(1, "Your team finished Chambers of Xeric (1/25).");
+		said(1, "Test Rivals finished Zulrah (1/25).");
+		poppedUp(1, "Bingo tile complete", "Chambers of Xeric<br><br><col=ffffff>1 of 25 tiles</col>");
+		assertEquals("Clannie is a rival", 9 + 1 + 11, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
+		simulate(simulator, "simbingo", "off");
+		assertEquals(9, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
 	}
 
 	private Submission simulate(SimulatorPlugin simulator, String command, String... arguments) throws Exception

@@ -5,7 +5,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -30,6 +33,8 @@ class DiscordSender
 {
 	static final String DATA_FILE = "sanity-submission.json";
 	private static final int FORMAT_VERSION = 1;
+	/** At a busy boss the rest is only counted. */
+	private static final int MAX_NOT_TICKED = 20;
 	private static final MediaType PNG = MediaType.parse("image/png");
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
@@ -128,6 +133,14 @@ class DiscordSender
 			data.addProperty("value", submission.getValue());
 			data.addProperty("recipient", submission.getRecipient());
 			data.addProperty("bingo", submission.isBingo());
+			if (submission.getKillCount() != null)
+			{
+				JsonObject kills = new JsonObject();
+				kills.addProperty("name", submission.getKillCount().getName());
+				kills.addProperty("count", submission.getKillCount().getCount());
+				data.add("killCount", kills);
+			}
+			data.add("seen", seen(submission));
 		}
 		else
 		{
@@ -138,6 +151,36 @@ class DiscordSender
 		submission.getTeam().stream().filter(Teammate::isIncluded).map(Teammate::getName).forEach(members::add);
 		data.add("members", members);
 		return data;
+	}
+
+	/**
+	 * The names in the submission's list, by how the player was noticed. The bot tells staff about the ones
+	 * that were not ticked.
+	 */
+	private static JsonObject seen(Submission submission)
+	{
+		Set<String> ticked = submission.getTeam().stream()
+			.filter(Teammate::isIncluded).map(t -> Names.key(t.getName())).collect(Collectors.toSet());
+		JsonObject seen = new JsonObject();
+		int notTicked = 0;
+		for (Teammate teammate : submission.seenInGame())
+		{
+			if (!ticked.contains(Names.key(teammate.getName())) && ++notTicked > MAX_NOT_TICKED)
+			{
+				continue;
+			}
+			String how = teammate.getSeen().name().toLowerCase(Locale.ROOT);
+			if (!seen.has(how))
+			{
+				seen.add(how, new JsonArray());
+			}
+			seen.getAsJsonArray(how).add(teammate.getName());
+		}
+		if (notTicked > MAX_NOT_TICKED)
+		{
+			seen.addProperty("more", notTicked - MAX_NOT_TICKED);
+		}
+		return seen;
 	}
 
 	private static String summary(Submission s, String submitter)

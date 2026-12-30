@@ -44,6 +44,8 @@ class ClanWebsite
 	private static final Duration UPDATE_INTERVAL = Duration.ofMinutes(10);
 
 	private static final Duration BINGO_NEWS = Duration.ofDays(7);
+	/** Teams gather before the start, so their icons are there an hour early. */
+	private static final Duration BINGO_WARM_UP = Duration.ofHours(1);
 
 	// The field names in these classes are the website's
 
@@ -160,6 +162,16 @@ class ClanWebsite
 		return Arrays.stream(bingoEvents).anyMatch(event -> event.isRunning(now));
 	}
 
+	/** The bingo that is running or starts within an hour, or null. */
+	@Nullable
+	BingoBoard.Event currentBingo()
+	{
+		Instant now = Instant.now();
+		return Arrays.stream(bingoEvents).filter(event -> event.isRunning(now)).findFirst()
+			.or(() -> Arrays.stream(bingoEvents).filter(event -> event.isRunning(now.plus(BINGO_WARM_UP))).findFirst())
+			.orElse(null);
+	}
+
 	/** Whether the item is on the bingo list and a bingo is running right now. */
 	boolean countsForBingo(String itemName)
 	{
@@ -217,6 +229,12 @@ class ClanWebsite
 	{
 		request(API + "plugin/bingo" + (eventId == null ? "" : "?event_id=" + eventId),
 			body -> gson.fromJson(body.charStream(), BingoBoard.class), done);
+	}
+
+	/** Who is on which team and what they finished. The answer is null when that failed. */
+	void bingoTeams(int eventId, Consumer<BingoTeams> done)
+	{
+		request(API + "plugin/bingo/teams?event_id=" + eventId, body -> gson.fromJson(body.charStream(), BingoTeams.class), done);
 	}
 
 	/** What this player submitted before, newest first. The answer is null when that failed. */

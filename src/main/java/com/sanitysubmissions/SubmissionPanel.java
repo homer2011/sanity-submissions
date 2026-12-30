@@ -247,6 +247,7 @@ class SubmissionPanel extends PluginPanel
 		private final JPanel team = new JPanel();
 		/** "Who was there" with the number of clan members and others. */
 		private final JLabel split = small("");
+		private final JLabel source = small("");
 		private final JToggleButton nearby = new JToggleButton();
 		private final JToggleButton party = new JToggleButton();
 		private final JLabel message = new JLabel();
@@ -271,7 +272,7 @@ class SubmissionPanel extends PluginPanel
 				: submission.getSource() + " " + submission.getTime()));
 			if (drop)
 			{
-				row(small(submission.getSource()));
+				row(source);
 				addDropFields();
 			}
 			else if (submission.isNewPersonalBest())
@@ -419,7 +420,7 @@ class SubmissionPanel extends PluginPanel
 				}
 				memberCheck.accept(typed, clan ->
 				{
-					Teammate teammate = new Teammate(typed, clan, true);
+					Teammate teammate = new Teammate(typed, clan, Teammate.Seen.ADDED, true);
 					submission.getTeam().add(teammate);
 					if (submission.getOtherTeam() != null)
 					{
@@ -447,6 +448,8 @@ class SubmissionPanel extends PluginPanel
 			if (submission.getType() == Submission.Type.DROP)
 			{
 				split.setText("Who was there: " + clan + " clan + " + others + " non-clan");
+				KillCounts.KillCount kills = submission.getKillCount();
+				source.setText(submission.getSource() + (kills == null ? "" : ", KC " + kills.getCount()));
 			}
 			else
 			{
