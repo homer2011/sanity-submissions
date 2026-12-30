@@ -12,6 +12,7 @@ import java.awt.Image;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -19,6 +20,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -173,10 +175,10 @@ public class ScenarioTest
 		when(client.getVarpValue(anyInt())).thenAnswer(i -> varps.getOrDefault(i.<Integer>getArgument(0), 0));
 		when(client.getSpriteOverrides()).thenReturn(spriteOverrides);
 		when(client.createSpritePixels(any(), anyInt(), anyInt())).thenAnswer(i -> mock(SpritePixels.class));
-		IndexedSprite[] modIcons = new IndexedSprite[FIRST_TEAM_ICON + 2];
+		IndexedSprite[] modIcons = new IndexedSprite[FIRST_TEAM_ICON + 3];
 		Arrays.setAll(modIcons, i -> mock(IndexedSprite.class));
 		when(client.getModIcons()).thenReturn(modIcons);
-		when(chatIcons.registerChatIcon(any())).thenReturn(0, 1);
+		when(chatIcons.registerChatIcon(any())).thenReturn(0, 1, 2);
 		when(chatIcons.chatIconIndex(anyInt())).thenAnswer(i -> FIRST_TEAM_ICON + i.<Integer>getArgument(0));
 		when(sprites.getSprite(anyInt(), anyInt())).thenReturn(new BufferedImage(9, 9, BufferedImage.TYPE_INT_ARGB));
 		when(client.getWorldType()).thenReturn(EnumSet.noneOf(net.runelite.api.WorldType.class));
@@ -1575,6 +1577,43 @@ public class ScenarioTest
 	}
 
 	@Test
+	public void teamsCanChooseTheirIcon() throws Exception
+	{
+		teams(1, 0, 1, 0);
+		String flags = website.get("/api/plugin/bingo/teams");
+		bingo(-1, 1);
+		// Unreadable icons become a flag
+		for (String icon : new String[]{"bm90IGEgcGljdHVyZQ==", "%%%", ""})
+		{
+			website.put("/api/plugin/bingo/teams", flags.replace("\"name\":\"Mine\"", "\"name\":\"Mine\",\"icon\":\"" + icon + "\""));
+			login();
+			assertEquals(9 + 1 + 11, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
+		}
+		website.put("/api/plugin/bingo/teams",
+			flags.replace("\"name\":\"Mine\"", "\"name\":\"Mine\",\"icon\":\"" + SimulatorPlugin.PARTYHAT + "\""));
+		minuteLater();
+		assertEquals("changed during the bingo", 9 + 1 + 15, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
+		// Two flags and a partyhat, however often the website is asked
+		minuteLater();
+		verify(chatIcons, times(3)).registerChatIcon(any());
+
+		BufferedImage hat = TeamIcons.forChat(ClanWebsite.readIcon(SimulatorPlugin.PARTYHAT));
+		assertEquals(13, hat.getHeight());
+		assertEquals("in the middle", 0, hat.getRGB(1, 0) >>> 24);
+		assertEquals(0xFF010101, hat.getRGB(1, 1));
+
+		BufferedImage odd = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
+		odd.setRGB(0, 0, 0xFF000000);
+		odd.setRGB(1, 0, 0x40FFFFFF);
+		assertEquals("pure black is not drawn in the chat", 0xFF010101, TeamIcons.forChat(odd).getRGB(0, 6));
+		assertEquals(0, TeamIcons.forChat(odd).getRGB(1, 6));
+
+		ByteArrayOutputStream large = new ByteArrayOutputStream();
+		ImageIO.write(new BufferedImage(20, 13, BufferedImage.TYPE_INT_RGB), "png", large);
+		assertNull("too wide", ClanWebsite.readIcon(Base64.getEncoder().encodeToString(large.toByteArray())));
+	}
+
+	@Test
 	public void teamIconsInTheMemberList() throws Exception
 	{
 		String[] texts = {"Some one", "World 330", "Rando"};
@@ -1851,7 +1890,7 @@ public class ScenarioTest
 		said(1, "Your team finished Chambers of Xeric (1/25).");
 		said(1, "Test Rivals finished Zulrah (1/25).");
 		poppedUp(1, "Bingo tile complete", "Chambers of Xeric<br><br><col=ffffff>1 of 25 tiles</col>");
-		assertEquals("Clannie is a rival", 9 + 1 + 11, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
+		assertEquals("Clannie is a rival", 9 + 1 + 15, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
 		simulate(simulator, "simbingo", "off");
 		assertEquals(9, drawn(ChatMessageType.CLAN_CHAT, "Clannie", 3100)[2]);
 	}

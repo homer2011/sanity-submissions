@@ -29,7 +29,7 @@ import net.runelite.client.game.SpriteManager;
 import net.runelite.client.util.ImageUtil;
 
 /**
- * Puts a flag in the color of someone's bingo team next to their rank, in clan chat and in the clan's member
+ * Puts the icon of someone's bingo team next to their rank, in clan chat and in the clan's member
  * list. In the chat it shares the place the game has for the rank icon, so the text lines up as
  * usual. Based on the Valiance plugin, see valiance-license.txt. Only used on the client thread.
  */
@@ -41,7 +41,7 @@ class TeamIcons
 	private static final int GAP = 1;
 	/** Lower than usual, or the icon sticks out above the name. */
 	private static final int OFFSET_Y = 2;
-	/** The team colors on the website, in its order. */
+	/** The team colors on the website, in its order. For the flags of teams that chose no icon. */
 	private static final int[] COLORS = {0x22A7C0, 0xC98A0C, 0xE8587A, 0x8A72EE, 0x4FA35C, 0xB9653C};
 	/** Pure black is not drawn in the chat. */
 	private static final int OUTLINE = 0x010101;
@@ -68,8 +68,8 @@ class TeamIcons
 	private final ChatIconManager chatIcons;
 	private final SpriteManager sprites;
 
-	/** By color. Kept after the bingo, because a chat icon cannot be removed. */
-	private final Map<Integer, Icon> icons = new HashMap<>();
+	/** By what the website sent, or by the color of a flag. Kept, because a chat icon cannot be removed. */
+	private final Map<String, Icon> icons = new HashMap<>();
 	private final Map<String, Icon> byPlayer = new HashMap<>();
 	/** Rank and team icon drawn next to each other, by the two together. */
 	private final Map<String, Integer> pairs = new HashMap<>();
@@ -92,12 +92,14 @@ class TeamIcons
 		{
 			for (int i = 0; i < bingo.teams.size(); i++)
 			{
-				Icon icon = icons.computeIfAbsent(COLORS[i % COLORS.length], color ->
+				BingoTeams.Team team = bingo.teams.get(i);
+				Color color = new Color(COLORS[i % COLORS.length]);
+				Icon icon = icons.computeIfAbsent(team.picture == null ? color.toString() : team.icon, key ->
 				{
-					BufferedImage flag = flag(new Color(color));
-					return new Icon(chatIcons.registerChatIcon(flag), flag);
+					BufferedImage image = team.picture == null ? flag(color) : forChat(team.picture);
+					return new Icon(chatIcons.registerChatIcon(image), image);
 				});
-				bingo.teams.get(i).names.forEach(name -> players.put(Names.key(name), icon));
+				team.names.forEach(name -> players.put(Names.key(name), icon));
 			}
 		}
 		if (!players.equals(byPlayer))
@@ -292,6 +294,26 @@ class TeamIcons
 		graphics.drawImage(team, start, (height - team.getHeight()) / 2, null);
 		graphics.dispose();
 		return both;
+	}
+
+	/** In the middle of the line, without what the chat cannot draw: half see-through pixels and pure black. */
+	static BufferedImage forChat(BufferedImage picture)
+	{
+		BufferedImage image = new BufferedImage(picture.getWidth(), HEIGHT, BufferedImage.TYPE_INT_ARGB);
+		int top = (HEIGHT - picture.getHeight()) / 2;
+		for (int y = 0; y < picture.getHeight(); y++)
+		{
+			for (int x = 0; x < picture.getWidth(); x++)
+			{
+				Color color = new Color(picture.getRGB(x, y), true);
+				if (color.getAlpha() >= 128)
+				{
+					int rgb = color.getRGB() & 0xFFFFFF;
+					image.setRGB(x, top + y, 0xFF000000 | (rgb == 0 ? OUTLINE : rgb));
+				}
+			}
+		}
+		return image;
 	}
 
 	static BufferedImage flag(Color color)

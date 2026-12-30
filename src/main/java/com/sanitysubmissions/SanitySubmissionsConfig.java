@@ -93,7 +93,7 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "updateList",
 		name = "Use the clan website",
-		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in, the bingo every 10 minutes, and the teams with their finished tiles every minute during a bingo. Your player name is sent to it to show whether your submissions were approved, also in the chat. During a bingo, items on the bingo list are offered whatever they are worth. The bingo tab shows the board, with pictures from the OSRS wiki.",
+		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in, the bingo every 10 minutes, and the teams with their icons and finished tiles every minute during a bingo. Your player name is sent to it to show whether your submissions were approved, also in the chat. During a bingo, items on the bingo list are offered whatever they are worth. The bingo tab shows the board, with pictures from the OSRS wiki.",
 		warning = "This feature submits your IP address and player name to sanityosrs.com, and your IP address to the OSRS Wiki.\n"
 			+ "These are 3rd-party servers not controlled or verified by RuneLite developers.",
 		section = drops,
@@ -155,7 +155,7 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "teamIcons",
 		name = "Team icons",
-		description = "Show a flag in the color of someone's team next to their rank in the clan chat and the clan's member list, from an hour before a bingo until it ends. Needs \"Use the clan website\".",
+		description = "Show the icon of someone's team next to their rank in the clan chat and the clan's member list, from an hour before a bingo until it ends. Needs \"Use the clan website\".",
 		section = bingo,
 		position = 3
 	)

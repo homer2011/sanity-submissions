@@ -43,6 +43,11 @@ import net.runelite.http.api.loottracker.LootRecordType;
 public class SimulatorPlugin extends Plugin
 {
 	static final String OUTSIDER = "Test Rando";
+	/** A purple partyhat, as the website makes it. */
+	static final String PARTYHAT = "iVBORw0KGgoAAAANSUhEUgAAAA8AAAALCAYAAACgR9dcAAAAt0lEQVR4AZSOMQ7CMAxFnczcADFzBMTORTgEB+EEXIQRCbGxdq66"
+		+ "dqrUrWmeW0epVCltlB/7x35xvMTlnAsxpL3Vexrr8yBEaGLJv45f7dfJQMhAcmT+3f2wCgCqiUeCmRZ92nhkIIUcxCcYQzMRASFy"
+		+ "lIP//sOVLGBuABB5ST6E4E7V9MYWiKnP9iFwE1UaMdcB51TDLliJ7FCYL/D12+GSlZapTbUvU1WYxB64N1dZExCij340AgAA//9x"
+		+ "wjG0AAAABklEQVQDAOvXaSnJV8ZgAAAAAElFTkSuQmCC";
 
 	@Inject
 	private Client client;
@@ -148,6 +153,8 @@ public class SimulatorPlugin extends Plugin
 		}
 		BingoTeams.Team own = bingoTeam(-1, "Test Team");
 		BingoTeams.Team rivals = bingoTeam(-2, "Test Rivals");
+		rivals.icon = PARTYHAT;
+		rivals.picture = ClanWebsite.readIcon(PARTYHAT);
 		own.names.add(client.getLocalPlayer().getName());
 		ClanSettings clan = client.getClanSettings();
 		if (clan != null)
@@ -164,7 +171,7 @@ public class SimulatorPlugin extends Plugin
 		teams.tileCount = 25;
 		teams.teams = List.of(own, rivals);
 		bingoTiles = bingoTiles % teams.tileCount + 1;
-		say("You are on Test Team. See the icons in the clan chat and the clan's member list. Stop with ::simbingo off");
+		say("You are on Test Team. Your team has a flag and the rivals a partyhat, in the clan chat and the clan's member list. Stop with ::simbingo off");
 		plugin.onTeams(teams);
 		plugin.onTileDone(teams, rivals, bingoTile("Zulrah"), bingoTiles, 0);
 		plugin.onTileDone(teams, own, bingoTile("Chambers of Xeric"), bingoTiles, bingoTiles % 3 == 0 ? bingoTiles / 3 : 0);

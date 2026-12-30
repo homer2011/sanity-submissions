@@ -1,5 +1,6 @@
 package com.sanitysubmissions;
 
+import java.awt.image.BufferedImage;
 import java.util.List;
 import javax.annotation.Nullable;
 
@@ -16,6 +17,10 @@ class BingoTeams
 	{
 		int id;
 		String name;
+		/** The icon that was chosen for it on the website, a small PNG as base64, or null. */
+		String icon;
+		/** The same icon, or null when there is none or it cannot be shown. */
+		transient BufferedImage picture;
 		/** Every registered name of its members. */
 		List<String> names;
 		/** Finished tiles. */

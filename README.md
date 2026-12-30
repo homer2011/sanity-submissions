@@ -35,7 +35,7 @@ With "Use the clan website" on, the side panel also shows your points and what t
 
 - A pop-up like the collection log's shows when your team finishes a tile or a level.
 - A chat line tells when any team finishes a tile.
-- In the clan chat and the clan's member list, everyone on a team has a flag next to their rank, in the color their team has on the website. From an hour before the start until the end.
+- In the clan chat and the clan's member list, everyone on a team has the team's icon next to their rank, from an hour before the start until the end. The icon is chosen on the website. A team without one gets a flag in the color it has there.
 
 Each has its own setting. It can take up to a minute and a half before a tile that staff approved is told.
 
@@ -53,7 +53,7 @@ You can tick, untick and add players before sending. If the picture is not clear
 
 Nothing is sent until you submit. A submission contains your name, the drop or time, the names of the ticked players and a screenshot of the game window. A drop also contains the names under "Who was there" that you did not tick, 20 at most, and your kill count when you got the drop yourself. Staff see those next to the submission. Players who are not on that list are never sent. The screenshot includes your chat box, so look at the preview first. It goes to the Discord webhook you pasted in, and Discord sees your IP address.
 
-"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. The bingo items and dates are checked again every 10 minutes. During a bingo it gets the teams, their players and their finished tiles every minute. The bingo tab gets the board from there while it is open, and the tile pictures from the OSRS wiki. To list your earlier submissions it sends your player name to sanityosrs.com, and nothing else about you. Those websites also see your IP address.
+"Use the clan website" is off by default. When on, the plugin downloads the clan's pinned values, its members with their registered RSNs and points, the ranks, and the bingo items and dates from sanityosrs.com when you log in. The bingo items and dates are checked again every 10 minutes. During a bingo it gets the teams, their icons, their players and their finished tiles every minute. The bingo tab gets the board from there while it is open, and the tile pictures from the OSRS wiki. To list your earlier submissions it sends your player name to sanityosrs.com, and nothing else about you. Those websites also see your IP address.
 
 ## Credits
 
