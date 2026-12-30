@@ -37,7 +37,7 @@ import net.runelite.http.api.loottracker.LootRecordType;
  */
 @PluginDescriptor(
 	name = "Sanity Simulator",
-	description = "Fakes drops and raid times for Sanity Submissions: ::simdrop, ::simmate, ::simpet, ::simtime, ::simteam",
+	description = "Fakes drops and raid times for Sanity Submissions: ::simdrop, ::simmate, ::simpet, ::simtime, ::simteam, ::simbingo",
 	developerPlugin = true
 )
 public class SimulatorPlugin extends Plugin
@@ -56,13 +56,14 @@ public class SimulatorPlugin extends Plugin
 	private final Random random = new Random();
 	/** Teammates chosen with ::simteam. Empty means one clanmate, plus an outsider for drops. */
 	private List<String> chosenTeam = Collections.emptyList();
+	private int bingoTiles;
 
 	@Subscribe
 	public void onCommandExecuted(CommandExecuted event)
 	{
 		String text = String.join(" ", event.getArguments()).trim();
 		String command = event.getCommand().toLowerCase(Locale.ROOT);
-		if (!List.of("simdrop", "simmate", "simpet", "simtime", "simteam").contains(command))
+		if (!List.of("simdrop", "simmate", "simpet", "simtime", "simteam", "simbingo").contains(command))
 		{
 			return;
 		}
@@ -86,6 +87,9 @@ public class SimulatorPlugin extends Plugin
 				break;
 			case "simtime":
 				time(plugin, text.toLowerCase(Locale.ROOT));
+				break;
+			case "simbingo":
+				bingo(plugin, text.equals("off"));
 				break;
 			default:
 				chosenTeam = List.of(text.split(",")).stream()
@@ -131,6 +135,56 @@ public class SimulatorPlugin extends Plugin
 		say("You get a pet: " + name + ". It shows up after a few seconds. (repeats within 5 minutes are skipped)");
 		game(plugin, "You have a funny feeling like you're being followed.");
 		game(plugin, "New item added to your collection log: " + name);
+	}
+
+	/** Everyone in the clan is on a team, and both teams finish a tile. */
+	private void bingo(SanitySubmissionsPlugin plugin, boolean stop)
+	{
+		if (stop)
+		{
+			plugin.onTeams(null);
+			say("The pretend bingo is over.");
+			return;
+		}
+		BingoTeams.Team own = bingoTeam(-1, "Test Team");
+		BingoTeams.Team rivals = bingoTeam(-2, "Test Rivals");
+		own.names.add(client.getLocalPlayer().getName());
+		ClanSettings clan = client.getClanSettings();
+		if (clan != null)
+		{
+			for (ClanMember member : clan.getMembers())
+			{
+				if (!own.has(member.getName()))
+				{
+					(own.names.size() > rivals.names.size() ? rivals : own).names.add(member.getName());
+				}
+			}
+		}
+		BingoTeams teams = new BingoTeams();
+		teams.tileCount = 25;
+		teams.teams = List.of(own, rivals);
+		bingoTiles = bingoTiles % teams.tileCount + 1;
+		say("You are on Test Team. See the icons in the clan chat and the clan's member list. Stop with ::simbingo off");
+		plugin.onTeams(teams);
+		plugin.onTileDone(teams, rivals, bingoTile("Zulrah"), bingoTiles, 0);
+		plugin.onTileDone(teams, own, bingoTile("Chambers of Xeric"), bingoTiles, bingoTiles % 3 == 0 ? bingoTiles / 3 : 0);
+	}
+
+	private static BingoTeams.Team bingoTeam(int id, String name)
+	{
+		BingoTeams.Team team = new BingoTeams.Team();
+		team.id = id;
+		team.name = name;
+		team.names = new ArrayList<>();
+		team.done = List.of();
+		return team;
+	}
+
+	private static BingoTeams.Tile bingoTile(String name)
+	{
+		BingoTeams.Tile tile = new BingoTeams.Tile();
+		tile.name = name;
+		return tile;
 	}
 
 	private void time(SanitySubmissionsPlugin plugin, String raidName)

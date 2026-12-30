@@ -26,6 +26,9 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigSection(name = "Times", description = "Which times to offer for submission", position = 2)
 	String times = "times";
 
+	@ConfigSection(name = "Bingo", description = "What to show during a clan bingo", position = 3)
+	String bingo = "bingo";
+
 	@ConfigItem(
 		keyName = "webhookUrl",
 		name = "Webhook link",
@@ -90,7 +93,7 @@ public interface SanitySubmissionsConfig extends Config
 	@ConfigItem(
 		keyName = "updateList",
 		name = "Use the clan website",
-		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in, and the bingo every 10 minutes. Your player name is sent to it to show whether your submissions were approved, also in the chat. During a bingo, items on the bingo list are offered whatever they are worth. The bingo tab shows the board, with pictures from the OSRS wiki.",
+		description = "Get the clan's current pinned values, registered alts, points, ranks and bingo from sanityosrs.com when you log in, the bingo every 10 minutes, and the teams with their finished tiles every minute during a bingo. Your player name is sent to it to show whether your submissions were approved, also in the chat. During a bingo, items on the bingo list are offered whatever they are worth. The bingo tab shows the board, with pictures from the OSRS wiki.",
 		warning = "This feature submits your IP address and player name to sanityosrs.com, and your IP address to the OSRS Wiki.\n"
 			+ "These are 3rd-party servers not controlled or verified by RuneLite developers.",
 		section = drops,
@@ -105,12 +108,60 @@ public interface SanitySubmissionsConfig extends Config
 		keyName = "bingoCodeword",
 		name = "Bingo codeword",
 		description = "Shows this word and the time on the screen, so they are in every screenshot, and ticks Bingo drop for you. Empty it after the bingo.",
-		section = drops,
-		position = 5
+		section = bingo,
+		position = 0
 	)
 	default String bingoCodeword()
 	{
 		return "";
+	}
+
+	@ConfigItem(
+		keyName = "statusPopUp",
+		name = "Drop status pop-up",
+		description = "Show a pop-up like the collection log's when a drop or time of yours is approved or denied. It is always told in the chat. Needs \"Use the clan website\".",
+		section = drops,
+		position = 5
+	)
+	default boolean statusPopUp()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "tilePopUp",
+		name = "Tile pop-up",
+		description = "Show a pop-up like the collection log's when your team finishes a tile. Needs \"Use the clan website\".",
+		section = bingo,
+		position = 1
+	)
+	default boolean tilePopUp()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "tileMessages",
+		name = "Tiles in chat",
+		description = "Tell in the chat when any team finishes a tile. Needs \"Use the clan website\".",
+		section = bingo,
+		position = 2
+	)
+	default boolean tileMessages()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "teamIcons",
+		name = "Team icons",
+		description = "Show a flag in the color of someone's team next to their rank in the clan chat and the clan's member list, from an hour before a bingo until it ends. Needs \"Use the clan website\".",
+		section = bingo,
+		position = 3
+	)
+	default boolean teamIcons()
+	{
+		return true;
 	}
 
 	@ConfigItem(
