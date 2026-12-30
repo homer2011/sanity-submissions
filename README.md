@@ -5,7 +5,7 @@ A RuneLite plugin for the Sanity clan. It notices drops and raid times, works ou
 ## Using it
 
 1. Paste the clan's webhook link into the plugin settings.
-2. **Drops:** when you get a drop on the clan's list, or one worth at least 2.5m, the side panel opens with the item, value and team filled in. Check it and press Submit. You can change the 2.5m in the settings. GE prices are rounded up to whole millions.
+2. **Drops:** when you get a drop on the clan's list, or one worth at least 2.5m, the side panel opens with the item, value and team filled in. Check it and press Submit. You can change the 2.5m in the settings. GE prices are rounded up to whole millions. Pieces that cannot be traded, such as a noxious blade or an ultor vestige, get their share of the price of the finished item.
    "Bingo drop" is ticked for you while a bingo is running, or when you filled in a bingo codeword, unless the item is not on the bingo list. Untick it if the drop is not for the bingo. With "Use the clan website" on, items on the bingo list are offered whatever they are worth while a bingo is running.
 3. **Times:** after a raid with only clan members, a chat line shows the time and team. Type `::submit` to send it, or use the side panel.
 4. In Discord, press the green button under the bot's message to finish.

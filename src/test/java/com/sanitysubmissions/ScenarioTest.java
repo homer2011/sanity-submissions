@@ -59,6 +59,7 @@ import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ResizeableChanged;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
@@ -1313,6 +1314,52 @@ public class ScenarioTest
 			loot("Goblin", BONES);
 			assertEquals(expected[1], newest().getValue());
 		}
+	}
+
+	/** They have no price of their own, so without this they were skipped in silence. */
+	@Test
+	public void untradeablePiecesGetAShareOfTheFinishedItem() throws Exception
+	{
+		item(ItemID.NOXIOUS_HALBERD, "Noxious halberd", 30_177_893L);
+		item(ItemID.SOULREAPER, "Soulreaper axe", 304_584_495L);
+		item(ItemID.ULTOR_RING, "Ultor ring", 98_763_033L);
+		item(ItemID.VENATOR_RING, "Venator ring", 63_851_331L);
+		item(ItemID.MAGUS_RING, "Magus ring", 20_744_457L);
+		item(ItemID.BELLATOR_RING, "Bellator ring", 15_592_025L);
+		item(ItemID.CONFLICTION_GAUNTLETS, "Confliction gauntlets", 56_073_244L);
+		item(ItemID.ZENYTE_BRACELET_ENCHANTED, "Tormented bracelet", 17_195_000L);
+		item(ItemID.DEMON_TEAR, "Demon tear", 261L);
+
+		Map<Integer, Integer> millions = Map.ofEntries(
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_1, 11),
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_2, 11),
+			Map.entry(ItemID.NOXIOUS_HALBERD_PART_3, 11),
+			Map.entry(ItemID.SOULREAPER_AXE_HEAD, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_EYE, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_STAFF, 77),
+			Map.entry(ItemID.SOULREAPER_AXE_LURE, 77),
+			Map.entry(ItemID.ULTOR_VESTIGE, 99),
+			Map.entry(ItemID.VENATOR_VESTIGE, 64),
+			Map.entry(ItemID.MAGUS_VESTIGE, 21),
+			Map.entry(ItemID.BELLATOR_VESTIGE, 16),
+			Map.entry(ItemID.MOKHAIOTL_CLOTH, 37));
+		for (Map.Entry<Integer, Integer> piece : millions.entrySet())
+		{
+			String name = "Piece " + piece.getKey();
+			item(piece.getKey(), name, 0);
+			loot("Araxxor", piece.getKey());
+			assertEquals(name, newest().getItem());
+			assertEquals(name, (int) piece.getValue(), newest().getValue());
+		}
+	}
+
+	@Test
+	public void clothIsSkippedWhileTheGauntletsHaveNoPrice() throws Exception
+	{
+		item(ItemID.ZENYTE_BRACELET_ENCHANTED, "Tormented bracelet", 17_195_000L);
+		item(ItemID.MOKHAIOTL_CLOTH, "Mokhaiotl cloth", 0);
+		loot("Doom of Mokhaiotl", ItemID.MOKHAIOTL_CLOTH);
+		assertNull(newest());
 	}
 
 	@Test
