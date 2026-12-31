@@ -53,13 +53,15 @@ class SubmissionPanel extends PluginPanel
 	private final SanitySubmissionsConfig config;
 	private final HistoryPanel history;
 	private final BingoPanel bingo;
+	private final SetupPanel setup;
 	private final MaterialTab submissionsTab;
 	private final MaterialTab bingoTab;
 	private final MaterialTabGroup tabs;
 
-	SubmissionPanel(HistoryPanel history, BingoPanel bingo, DropCatalog catalog, SanitySubmissionsConfig config,
+	SubmissionPanel(SetupPanel setup, HistoryPanel history, BingoPanel bingo, DropCatalog catalog, SanitySubmissionsConfig config,
 		Consumer<Submission> onSubmit, Consumer<Submission> onRetake, BiConsumer<String, Consumer<Boolean>> memberCheck)
 	{
+		this.setup = setup;
 		this.history = history;
 		this.bingo = bingo;
 		this.catalog = catalog;
@@ -118,16 +120,19 @@ class SubmissionPanel extends PluginPanel
 		JPanel header = new JPanel(new BorderLayout(0, 4));
 		header.setOpaque(false);
 		header.add(title, BorderLayout.NORTH);
-		header.add(tabs, BorderLayout.CENTER);
+		header.add(setup, BorderLayout.CENTER);
+		header.add(tabs, BorderLayout.SOUTH);
 		add(header, BorderLayout.NORTH);
 		add(shown, BorderLayout.CENTER);
 		showStatus();
+		setup.update();
 	}
 
 	/** The side panel was opened. */
 	@Override
 	public void onActivate()
 	{
+		setup.update();
 		if (bingoTab.isSelected())
 		{
 			bingo.load();

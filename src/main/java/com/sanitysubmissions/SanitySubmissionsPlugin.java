@@ -50,6 +50,7 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.PluginChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.party.PartyMember;
@@ -58,7 +59,6 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.loottracker.LootReceived;
-import net.runelite.client.plugins.loottracker.LootTrackerPlugin;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
@@ -161,6 +161,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	private SubmissionPanel panel;
 	private HistoryPanel history;
 	private BingoPanel bingoPanel;
+	private SetupPanel setupPanel;
 	private NavigationButton navButton;
 
 	/** Submissions without a screenshot yet, and the tick they were offered. */
@@ -203,7 +204,8 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 		bingoPanel.start();
 		history = new HistoryPanel(website, config, settings, reviewed::add);
 		history.start();
-		panel = new SubmissionPanel(history, bingoPanel, catalog, config, this::submit, this::takeScreenshot,
+		setupPanel = new SetupPanel(pluginManager, config);
+		panel = new SubmissionPanel(setupPanel, history, bingoPanel, catalog, config, this::submit, this::takeScreenshot,
 			(name, answer) -> clientThread.invoke(() ->
 			{
 				boolean clan = isClanMember(name);
@@ -276,12 +278,19 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	}
 
 	@Subscribe
+	public void onPluginChanged(PluginChanged event)
+	{
+		SwingUtilities.invokeLater(setupPanel::update);
+	}
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (!event.getGroup().equals(SanitySubmissionsConfig.GROUP))
 		{
 			return;
 		}
+		SwingUtilities.invokeLater(setupPanel::update);
 		if (event.getKey().equals("teamIcons") || event.getKey().equals("headIcons") || event.getKey().equals("updateList"))
 		{
 			clientThread.invoke(() -> bingoTracker.reset(this));
@@ -399,9 +408,7 @@ public class SanitySubmissionsPlugin extends Plugin implements BingoTracker.List
 	/** Own drops are read from the Loot Tracker's events. RuneLite does not allow declaring that it is needed. */
 	private void warnWithoutLootTracker()
 	{
-		boolean active = pluginManager.getPlugins().stream()
-			.anyMatch(plugin -> plugin instanceof LootTrackerPlugin && pluginManager.isPluginActive(plugin));
-		if (config.trackDrops() && !active)
+		if (config.trackDrops() && !SetupPanel.hasLootTracker(pluginManager))
 		{
 			say("Turn on RuneLite's Loot Tracker plugin, or your drops will not be noticed.");
 		}

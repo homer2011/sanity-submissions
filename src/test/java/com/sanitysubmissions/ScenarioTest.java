@@ -32,6 +32,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -85,12 +86,14 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.PluginChanged;
 import net.runelite.client.game.ChatIconManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.party.PartyMember;
 import net.runelite.client.party.PartyService;
+import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.plugins.loottracker.LootTrackerPlugin;
@@ -2042,6 +2045,56 @@ public class ScenarioTest
 			}
 		}
 		return null;
+	}
+
+	/** The dots at the top of the side panel, as their texts and the color of their icons. */
+	private String setup() throws Exception
+	{
+		StringBuilder found = new StringBuilder();
+		SwingUtilities.invokeAndWait(() ->
+		{
+			SetupPanel setup = (SetupPanel) ((Container) panel.getComponent(0)).getComponent(1);
+			for (Component child : setup.getComponents())
+			{
+				JLabel label = (JLabel) child;
+				int color = ((BufferedImage) ((ImageIcon) label.getIcon()).getImage()).getRGB(5, 5);
+				found.append(label.getText()).append(color == PastSubmission.Status.APPROVED.color.getRGB() ? " green"
+					: color == PastSubmission.Status.DENIED.color.getRGB() ? " red" : " yellow").append(", ");
+			}
+		});
+		return found.toString();
+	}
+
+	@Test
+	public void missingPartsAreShownAtTheTop() throws Exception
+	{
+		assertEquals("Webhook missing red, Loot Tracker green, Clan website off yellow, RuneProfile off yellow, ", setup());
+		assertTrue(hasText(panel, "Copy the webhook link"));
+
+		// Somebody else's plugin with the same first name does not count
+		Plugin other = mock(Plugin.class);
+		when(other.getName()).thenReturn("RuneProfile Extra");
+		Plugin runeProfile = mock(Plugin.class);
+		when(runeProfile.getName()).thenReturn("RuneProfile");
+		when(plugins.getPlugins()).thenReturn(List.of(other, lootTracker, runeProfile));
+		when(plugins.isPluginActive(other)).thenReturn(true);
+		when(plugins.isPluginActive(lootTracker)).thenReturn(false);
+		plugin.onPluginChanged(new PluginChanged(lootTracker, false));
+		assertEquals("installed is not the same as on",
+			"Webhook missing red, Loot Tracker off red, Clan website off yellow, RuneProfile off yellow, ", setup());
+		render("setup-missing");
+
+		when(config.trackDrops()).thenReturn(false);
+		setting("trackDrops");
+		assertTrue("nobody needs it without drops", setup().contains("Loot Tracker off yellow"));
+
+		when(plugins.isPluginActive(lootTracker)).thenReturn(true);
+		when(plugins.isPluginActive(runeProfile)).thenReturn(true);
+		when(config.webhookUrl()).thenReturn("https://discord.com/api/webhooks/1/abc");
+		when(config.updateList()).thenReturn(true);
+		SwingUtilities.invokeAndWait(panel::onActivate);
+		assertEquals("Webhook green, Loot Tracker green, Clan website green, RuneProfile green, ", setup());
+		render("setup-fine");
 	}
 
 	/** The panel in a real but invisible window, because Swing only lays out again inside one. */

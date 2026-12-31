@@ -14,6 +14,8 @@ If a clanmate on your raid team gets the drop, it is added to your side panel to
 
 Submissions are kept until you send or dismiss them, up to the last 10. They are gone when RuneLite closes.
 
+**Is everything on?** At the top of the side panel, four dots show whether your webhook link, RuneLite's Loot Tracker, "Use the clan website" and the RuneProfile plugin are there. Green is fine. Red means that something does not work without it, and yellow that it works but you miss something. Hover over one to see what to do.
+
 **Your submissions:** with "Use the clan website" on, the last 20 drops and times you submitted are listed under the ones that are waiting, also those from Discord commands. The dot shows the status:
 
 - Blue: you still have to press "Looks good" under the bot's message in Discord.
