@@ -53,13 +53,15 @@ class SubmissionPanel extends PluginPanel
 	private final SanitySubmissionsConfig config;
 	private final HistoryPanel history;
 	private final BingoPanel bingo;
+	private final SetupPanel setup;
 	private final MaterialTab submissionsTab;
 	private final MaterialTab bingoTab;
 	private final MaterialTabGroup tabs;
 
-	SubmissionPanel(HistoryPanel history, BingoPanel bingo, DropCatalog catalog, SanitySubmissionsConfig config,
+	SubmissionPanel(SetupPanel setup, HistoryPanel history, BingoPanel bingo, DropCatalog catalog, SanitySubmissionsConfig config,
 		Consumer<Submission> onSubmit, Consumer<Submission> onRetake, BiConsumer<String, Consumer<Boolean>> memberCheck)
 	{
+		this.setup = setup;
 		this.history = history;
 		this.bingo = bingo;
 		this.catalog = catalog;
@@ -118,16 +120,19 @@ class SubmissionPanel extends PluginPanel
 		JPanel header = new JPanel(new BorderLayout(0, 4));
 		header.setOpaque(false);
 		header.add(title, BorderLayout.NORTH);
-		header.add(tabs, BorderLayout.CENTER);
+		header.add(setup, BorderLayout.CENTER);
+		header.add(tabs, BorderLayout.SOUTH);
 		add(header, BorderLayout.NORTH);
 		add(shown, BorderLayout.CENTER);
 		showStatus();
+		setup.update();
 	}
 
 	/** The side panel was opened. */
 	@Override
 	public void onActivate()
 	{
+		setup.update();
 		if (bingoTab.isSelected())
 		{
 			bingo.load();
@@ -247,6 +252,7 @@ class SubmissionPanel extends PluginPanel
 		private final JPanel team = new JPanel();
 		/** "Who was there" with the number of clan members and others. */
 		private final JLabel split = small("");
+		private final JLabel source = small("");
 		private final JToggleButton nearby = new JToggleButton();
 		private final JToggleButton party = new JToggleButton();
 		private final JLabel message = new JLabel();
@@ -271,7 +277,7 @@ class SubmissionPanel extends PluginPanel
 				: submission.getSource() + " " + submission.getTime()));
 			if (drop)
 			{
-				row(small(submission.getSource()));
+				row(source);
 				addDropFields();
 			}
 			else if (submission.isNewPersonalBest())
@@ -419,7 +425,7 @@ class SubmissionPanel extends PluginPanel
 				}
 				memberCheck.accept(typed, clan ->
 				{
-					Teammate teammate = new Teammate(typed, clan, true);
+					Teammate teammate = new Teammate(typed, clan, Teammate.Seen.ADDED, true);
 					submission.getTeam().add(teammate);
 					if (submission.getOtherTeam() != null)
 					{
@@ -447,6 +453,8 @@ class SubmissionPanel extends PluginPanel
 			if (submission.getType() == Submission.Type.DROP)
 			{
 				split.setText("Who was there: " + clan + " clan + " + others + " non-clan");
+				KillCounts.KillCount kills = submission.getKillCount();
+				source.setText(submission.getSource() + (kills == null ? "" : ", KC " + kills.getCount()));
 			}
 			else
 			{

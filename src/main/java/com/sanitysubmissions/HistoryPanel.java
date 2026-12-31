@@ -195,7 +195,7 @@ class HistoryPanel extends JPanel
 		return label;
 	}
 
-	private static ImageIcon dot(Color color)
+	static ImageIcon dot(Color color)
 	{
 		BufferedImage image = new BufferedImage(DOT_SIZE, DOT_SIZE, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = image.createGraphics();

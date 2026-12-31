@@ -29,7 +29,7 @@ public class DiscordSenderTest
 		drop.setRecipient("Clannie");
 		for (String name : new String[]{"Me", "Clannie", "Rando A", "Rando B", "Rando C"})
 		{
-			drop.getTeam().add(new Teammate(name, name.equals("Me") || name.equals("Clannie"), true));
+			drop.getTeam().add(new Teammate(name, name.equals("Me") || name.equals("Clannie"), Teammate.Seen.RAID, true));
 		}
 		String body = send(drop, 200, "drop");
 		assertTrue(body.contains("name=\"payload_json\""));
@@ -46,8 +46,8 @@ public class DiscordSenderTest
 
 		Submission time = new Submission(Submission.Type.PB, "Theatre of Blood");
 		time.setTime("12:45.60");
-		time.getTeam().add(new Teammate("Me", true, true));
-		time.getTeam().add(new Teammate("Clannie", true, true));
+		time.getTeam().add(new Teammate("Me", true, Teammate.Seen.RAID, true));
+		time.getTeam().add(new Teammate("Clannie", true, Teammate.Seen.RAID, true));
 		send(time, 200, "pb");
 	}
 
